@@ -165,7 +165,12 @@ jobs:
       - name: Install Playwright Chromium & run E2E suite
         working-directory: ./frontend
         run: |
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium >/tmp/pw-install.log 2>&1 || {
+            MSG=$(tail -n 15 /tmp/pw-install.log | tr '\n' ' ')
+            echo "::error::Playwright install failed: ${MSG}"
+            cat /tmp/pw-install.log
+            exit 1
+          }
           pushd ../backend >/dev/null
           node dist/server.js </dev/null >/tmp/backend.log 2>&1 &
           BE_PID=$!
@@ -183,8 +188,18 @@ jobs:
             fi
             sleep 1
           done
-          curl -sf http://127.0.0.1:4000/health >/dev/null || (cat /tmp/backend.log; exit 1)
-          curl -sf http://127.0.0.1:3000/login >/dev/null || (cat /tmp/frontend.log; exit 1)
+          if ! curl -sf http://127.0.0.1:4000/health >/dev/null; then
+            MSG=$(tail -n 20 /tmp/backend.log 2>/dev/null | tr '\n' ' ')
+            echo "::error::Backend health check failed: ${MSG}"
+            cat /tmp/backend.log || true
+            exit 1
+          fi
+          if ! curl -sf http://127.0.0.1:3000/login >/dev/null; then
+            MSG=$(tail -n 20 /tmp/frontend.log 2>/dev/null | tr '\n' ' ')
+            echo "::error::Frontend health check failed: ${MSG}"
+            cat /tmp/frontend.log || true
+            exit 1
+          fi
           if ! npm run test:e2e > /tmp/pw.log 2>&1; then
             cat /tmp/pw.log
             cat /tmp/backend.log
