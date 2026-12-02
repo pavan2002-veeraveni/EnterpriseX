@@ -1,0 +1,15 @@
+version: '3.9'
+
+services:
+  postgres:
+    ports: []
+  redis:
+    ports: []
+  prometheus:
+    image: prom/prometheus:v2.50.0
+    container_name: erp-prometheus
+    volumes:
+      - ./infrastructure/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks:
+      - erp-network
+    restart: unless-stopped

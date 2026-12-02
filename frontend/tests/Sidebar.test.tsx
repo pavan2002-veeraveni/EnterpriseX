@@ -35,9 +35,9 @@ describe('Sidebar permission filtering', () => {
       </Provider>
     );
 
-    expect(screen.getByText('Sales & Orders')).toBeInTheDocument();
+    expect(screen.getByText('Sales Orders')).toBeInTheDocument();
     expect(screen.getByText('Dashboard')).toBeInTheDocument();
-    expect(screen.queryByText('Admin & Users')).not.toBeInTheDocument();
+    expect(screen.queryByText('Users & Audit')).not.toBeInTheDocument();
     expect(screen.queryByText('Finance & GL')).not.toBeInTheDocument();
   });
 });

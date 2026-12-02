@@ -1,12 +1,11 @@
 # ─── Base ────────────────────────────────────────────────────────────────────
 FROM node:20-alpine AS base
 WORKDIR /app
-RUN apk add --no-cache curl
+RUN apk add --no-cache curl openssl
 
 # ─── Dependencies ─────────────────────────────────────────────────────────────
 FROM base AS deps
 COPY package*.json ./
-RUN npm ci --only=production && cp -R node_modules prod_modules
 RUN npm ci
 
 # ─── Build ────────────────────────────────────────────────────────────────────
@@ -21,9 +20,7 @@ FROM base AS production
 ENV NODE_ENV=production
 
 COPY --from=build /app/dist ./dist
-COPY --from=deps /app/prod_modules ./node_modules
-COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
-COPY --from=build /app/node_modules/@prisma ./node_modules/@prisma
+COPY --from=build /app/node_modules ./node_modules
 COPY prisma ./prisma
 COPY package*.json ./
 

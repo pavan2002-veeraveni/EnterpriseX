@@ -1,16 +1,24 @@
 'use client';
 
 import { useAppDispatch, useAppSelector } from '@/hooks/redux';
-import { toggleSidebar } from '@/store/ui.slice';
+import { toggleSidebar, toggleTheme } from '@/store/ui.slice';
 import { clearCredentials } from '@/features/auth/auth.slice';
 import { api } from '@/lib/api';
-import { Menu, LogOut } from 'lucide-react';
+import { Menu, LogOut, Moon, Sun } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 
 export function TopBar() {
   const dispatch = useAppDispatch();
   const router = useRouter();
   const { user } = useAppSelector((s) => s.auth);
+  const { theme } = useAppSelector((s) => s.ui);
+
+  const handleToggleTheme = () => {
+    dispatch(toggleTheme());
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('dark');
+    }
+  };
 
   const handleLogout = async () => {
     try {
@@ -41,7 +49,16 @@ export function TopBar() {
         </div>
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          aria-label="Toggle theme"
+          onClick={handleToggleTheme}
+          className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+        >
+          {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+        </button>
+
         <div className="flex items-center gap-3 pl-4 border-l border-slate-200 dark:border-slate-800">
           <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-semibold text-sm">
             {user?.firstName ? user.firstName[0] : 'U'}

@@ -1,4 +1,6 @@
 from fastapi import APIRouter, Depends
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel
 from app.schemas.finance import (
     JournalValidationRequest, JournalValidationResult,
     TaxCalculationRequest, TaxCalculationResult,
@@ -9,8 +11,14 @@ from app.calculations.tax_calculator import tax_calculator
 from app.core.security import verify_api_key
 from app.core.database import fetch_all
 from decimal import Decimal
+import pandas as pd
 
 router = APIRouter(dependencies=[Depends(verify_api_key)])
+
+class FinancialExportRequest(BaseModel):
+    organization_id: str
+    report_type: str = "trial_balance"
+    format: str = "json"
 
 @router.post("/validate-journal", response_model=JournalValidationResult)
 async def validate_journal(request: JournalValidationRequest):
@@ -79,3 +87,24 @@ async def reconcile(request: ReconciliationRequest):
             "unbalanced_entries": len(discrepancies),
         },
     }
+
+@router.post("/export")
+async def export_financial_data(request: FinancialExportRequest):
+    rows = await fetch_all(
+        '''
+        SELECT coa.code, coa.name, coa."accountType" AS type,
+               COALESCE(SUM(jel."debitAmount"), 0)::text AS debits,
+               COALESCE(SUM(jel."creditAmount"), 0)::text AS credits
+        FROM chart_of_accounts coa
+        LEFT JOIN journal_entry_lines jel ON jel."accountId" = coa.id
+        LEFT JOIN journal_entries je ON je.id = jel."journalEntryId" AND je."isPosted" = true
+        WHERE coa."organizationId" = $1
+        GROUP BY coa.id, coa.code, coa.name, coa."accountType"
+        ORDER BY coa.code ASC
+        ''',
+        request.organization_id,
+    )
+    if request.format == "csv":
+        df = pd.DataFrame(rows) if rows else pd.DataFrame(columns=["code", "name", "type", "debits", "credits"])
+        return PlainTextResponse(content=df.to_csv(index=False), media_type="text/csv")
+    return {"report_type": request.report_type, "organization_id": request.organization_id, "rows": rows}

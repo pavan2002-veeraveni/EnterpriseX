@@ -27,6 +27,33 @@ const updateProductSchema = createProductSchema.omit({ sku: true }).partial().ex
   isActive: z.boolean().optional(),
 });
 
+const categorySchema = z.object({
+  name: z.string().min(1),
+  code: z.string().min(1).optional(),
+  description: z.string().optional(),
+  parentId: z.string().uuid().optional(),
+});
+
+router.get('/categories', authorize('products:read'), async (req, res, next) => {
+  try {
+    const categories = await prisma.productCategory.findMany({
+      where: { organizationId: req.user!.orgId },
+      orderBy: { name: 'asc' },
+    });
+    sendSuccess(res, categories);
+  } catch (e) { next(e); }
+});
+
+router.post('/categories', authorize('products:create'), async (req, res, next) => {
+  try {
+    const dto = categorySchema.parse(req.body);
+    const cat = await prisma.productCategory.create({
+      data: { ...dto, organizationId: req.user!.orgId },
+    });
+    sendCreated(res, cat, 'Product category created');
+  } catch (e) { next(e); }
+});
+
 router.get('/', authorize('products:read'), async (req, res, next) => {
   try {
     const { skip, take, page, pageSize } = getPagination(req);
