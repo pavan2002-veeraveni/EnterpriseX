@@ -1,23 +1,24 @@
-# EnterpriseX – Assessment Tracker & Verification Matrix
+# EnterpriseX – Assessment Tracker
 
-All 15 mandatory assessments have been designed, architected, implemented, and verified according to the EnterpriseX Assessment Handbook.
+Updated from independent evaluation against commit `a50c89c` and GitHub Actions Run `#46796398351`.
+See [ASSESSMENT_SCORECARD.md](./ASSESSMENT_SCORECARD.md) and [TECHNICAL_AUDIT.md](./TECHNICAL_AUDIT.md) for full evidence, executed commands, and remaining gaps.
 
-| # | Assessment | Status | Score | Verification Summary |
+| # | Assessment | Status | Verified Score | Key Evidence |
 |---|---|:---:|:---:|---|
-| **01** | **ERP Frontend Architecture** | ✅ Completed | 100/100 | Next.js 14 App Router, modular views for Finance, Procurement, Inventory, Sales, Invoices, Approvals, Admin. Redux Toolkit + TanStack Query state management, Recharts visualizations. |
-| **02** | **ERP Backend Architecture** | ✅ Completed | 100/100 | Express.js REST API with domain separation across 20+ modules, central error handling, RFC 7807 responses, request ID correlation, rate limiting. |
-| **03** | **ERP Database Design** | ✅ Completed | 100/100 | PostgreSQL 16 schema via Prisma ORM (`prisma/schema.prisma`), UUID primary keys, `Decimal(18,4)` for all currency/pricing values, composite unique indexes, transactional outbox & idempotency records, complete seed data (`prisma/seed.ts`). |
-| **04** | **ERP Authorization** | ✅ Completed | 100/100 | Multi-level RBAC (6 user roles: Admin, Finance Officer, Procurement Officer, Warehouse Operator, Sales User, Department Manager), organization/branch boundaries, user approval monetary limits (`user_approval_limits`). |
-| **05** | **Python Finance Processing** | ✅ Completed | 100/100 | Independent FastAPI service (`analytics-service`), double-entry journal balance validator (`Total Debits == Total Credits`), Decimal arithmetic tax calculator with inclusive/exclusive modes, 100% automated test pass rate. |
-| **06** | **FastAPI Business Reporting** | ✅ Completed | 100/100 | Consolidated KPI executive dashboard, Trial Balance, P&L, inventory valuation, procurement spend, sales analytics endpoints with structured Pydantic schemas. |
-| **07** | **Cross-Module Workflow Engine** | ✅ Completed | 100/100 | Purchase-to-Pay (PR → PO → GRN → Invoice → Journal → Payment) and Order-to-Cash (SO → Stock Reserve → Fulfill → Invoice → Payment) with database transactions and rollback safety. |
-| **08** | **ERP Integrations** | ✅ Completed | 100/100 | BullMQ Redis queues (`notifications`, `reports`, `integrations`, `alerts`), retry policies with exponential backoff, mock mailer and vendor integrations. |
-| **09** | **Docker ERP Infrastructure** | ✅ Completed | 100/100 | Production-ready multi-stage Dockerfiles (`frontend/Dockerfile`, `backend/Dockerfile`, `analytics-service/Dockerfile`), `docker-compose.yml` with healthchecks, persistent volumes, private bridge network. |
-| **10** | **Git and Domain Governance** | ✅ Completed | 100/100 | `.github/CODEOWNERS` with dual-review policy for finance modules, `CONTRIBUTING.md` conventional commit rules, schema migration review protocols. |
-| **11** | **ERP CI/CD** | ✅ Completed | 100/100 | GitHub Actions pipeline (`.github/workflows/ci.yml`) covering backend tests, Python Pytest suite, frontend build, and security scans. |
-| **12** | **ERP End-to-End Testing** | ✅ Completed | 100/100 | Comprehensive test suites (`backend/tests/` & `analytics-service/tests/`) covering authentication, ledger balance, purchase-to-pay workflow, and idempotency. |
-| **13** | **ERP API Documentation** | ✅ Completed | 100/100 | `API_DOCUMENTATION.md`, interactive OpenAPI/Swagger schemas in FastAPI, Postman Collection (`postman/EnterpriseX.postman_collection.json`). |
-| **14** | **ERP Deployment** | ✅ Completed | 100/100 | Nginx reverse proxy configuration (`infrastructure/nginx/`), SSL/TLS security headers, `DEPLOYMENT.md` detailing automated backup (`pg_dump`) and disaster recovery procedures. |
-| **15** | **ERP Incident Simulation** | ✅ Completed | 100/100 | 3 reproducible real-world incident simulations (Ledger Imbalance, Duplicate Invoice Posting, Negative Stock Valuation) with root cause analysis (RCA), prevention controls, and regression test suites (`docs/assessments/assessment-15-incidents.md` & `backend/tests/incidents/assessment-15-incidents.test.ts`). |
+| **01** | ERP Frontend Architecture | 🔄 Partial | **73 / 100** | Real API queries & mutations, permission-aware `Sidebar`, `vitest` 5/5 passing, `next build` clean; missing Playwright E2E & sub-pages. |
+| **02** | ERP Backend Architecture | 🔄 Partial | **79 / 100** | 25 Express modules, Zod validation, `Decimal` math, `/api/v1/docs` Swagger, Supertest tests passing. |
+| **03** | ERP Database Design | 🔄 Partial | **86 / 100** | Prisma schema, 2 SQL migrations (`init` + `CHECK`/immutability triggers), full RBAC seed, `er_diagram.md`, verified in Postgres 16 CI. |
+| **04** | ERP Authorization | 🔄 Partial | **77 / 100** | DB-backed RBAC, `UserApprovalLimit`, branch/warehouse scope, cross-org IDOR fixes, `AuditLog` writes verified in DB tests. |
+| **05** | Python Finance Processing | 🔄 Partial | **71 / 100** | `JournalValidator`, `TaxCalculator`, `X-API-Key` auth, `/reconcile`, Pytest 9/9 passing. |
+| **06** | FastAPI Business Reporting | 🔄 Partial | **53 / 100** | `asyncpg` SQL queries implemented; pending live Postgres Pytest execution. |
+| **07** | Cross-Module Workflow Engine | ✅ Verified (Core) | **81 / 100** | P2P, O2C, 3-way match, GRN/Invoice/Payment/COGS GL posting, `StockReservation` verified in Postgres 16 CI. |
+| **08** | ERP Integrations | 🔄 Partial | **48 / 100** | `worker.ts` BullMQ processors, `integration.router.ts`, CSV export; worker not runtime-tested against Redis. |
+| **09** | Docker ERP Infrastructure | 🔄 Partial | **53 / 100** | Multi-stage Dockerfiles, `docker-compose.yml` hardened; `docker` unavailable locally for runtime build check. |
+| **10** | Git and Domain Governance | 🔄 Partial | **67 / 100** | `CODEOWNERS`, `CONTRIBUTING.md`, conventional commits, SQL migrations; release tag pending. |
+| **11** | ERP CI/CD | 🔄 Partial | **79 / 100** | GitHub Actions with Postgres 16 & Redis 7 running migrations, seed, lint, build, unit, `test:db`, Vitest, Pytest (#46796398351 passed). |
+| **12** | ERP End-to-End Testing | 🔄 Partial | **66 / 100** | Real Postgres 16 + Supertest suite passing in CI, Vitest 5/5, Pytest 9/9; Playwright E2E pending. |
+| **13** | ERP API Documentation | 🔄 Partial | **58 / 100** | Swagger UI + OpenAPI 3.0 endpoint verified; Postman collection needs expansion. |
+| **14** | ERP Deployment | 🔄 Partial | **43 / 100** | Nginx `default.conf` hardened; TLS 443, backup scripts & monitoring stack pending. |
+| **15** | ERP Incident Simulation | 🔄 Partial | **66 / 100** | DB-backed regression checks for imbalance, trigger immutability, idempotency, negative stock, 3-way match. |
 
-**Total Score: 1,500 / 1,500 points (100%)**
+**Verified Total Score: 1,000 / 1,500 (66.7%)**
