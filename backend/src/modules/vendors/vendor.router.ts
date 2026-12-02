@@ -6,6 +6,7 @@ import { getPagination } from '../../common/pagination';
 import { prisma } from '../../database/client';
 import { z } from 'zod';
 import { NotFoundError, ConflictError } from '../../common/errors';
+import { recordAuditLog } from '../../common/audit';
 
 const router = Router();
 router.use(authenticate);
@@ -15,25 +16,31 @@ const createVendorSchema = z.object({
   code: z.string().min(1),
   taxId: z.string().optional(),
   paymentTerms: z.number().int().min(0).default(30),
+  creditLimit: z.number().min(0).optional(),
   currency: z.string().default('USD'),
   website: z.string().optional(),
   notes: z.string().optional(),
   contacts: z.array(z.object({
-    name: z.string(),
+    name: z.string().min(1),
     email: z.string().email().optional(),
     phone: z.string().optional(),
+    position: z.string().optional(),
     isPrimary: z.boolean().default(false),
   })).optional(),
+});
+
+const updateVendorSchema = createVendorSchema.omit({ code: true, contacts: true }).partial().extend({
+  status: z.enum(['ACTIVE', 'INACTIVE', 'SUSPENDED', 'BLACKLISTED']).optional(),
 });
 
 router.get('/', authorize('vendors:read'), async (req, res, next) => {
   try {
     const { skip, take, page, pageSize } = getPagination(req);
-    const search = req.query.search as string;
-    const status = req.query.status as string;
+    const search = req.query.search as string | undefined;
+    const status = req.query.status as string | undefined;
     const orgId = req.user!.orgId;
 
-    const where: any = { organizationId: orgId, deletedAt: null };
+    const where: Record<string, unknown> = { organizationId: orgId, deletedAt: null };
     if (search) {
       where.OR = [
         { name: { contains: search, mode: 'insensitive' } },
@@ -44,9 +51,7 @@ router.get('/', authorize('vendors:read'), async (req, res, next) => {
 
     const [items, total] = await Promise.all([
       prisma.vendor.findMany({
-        where,
-        skip,
-        take,
+        where, skip, take,
         include: { contacts: { where: { isPrimary: true }, take: 1 } },
         orderBy: { name: 'asc' },
       }),
@@ -80,7 +85,7 @@ router.post('/', authorize('vendors:create'), async (req, res, next) => {
   try {
     const dto = createVendorSchema.parse(req.body);
     const orgId = req.user!.orgId;
-    
+
     const existing = await prisma.vendor.findFirst({
       where: { organizationId: orgId, code: dto.code, deletedAt: null },
     });
@@ -93,28 +98,43 @@ router.post('/', authorize('vendors:create'), async (req, res, next) => {
         code: dto.code,
         taxId: dto.taxId,
         paymentTerms: dto.paymentTerms,
+        creditLimit: dto.creditLimit,
         currency: dto.currency,
         website: dto.website,
         notes: dto.notes,
-        ...(dto.contacts && {
-          contacts: { create: dto.contacts },
-        }),
+        ...(dto.contacts && { contacts: { create: dto.contacts } }),
       },
       include: { contacts: true },
     });
+
+    await recordAuditLog({
+      organizationId: orgId,
+      userId: req.user!.sub,
+      action: 'CREATE',
+      resource: 'vendors',
+      resourceId: vendor.id,
+      newValues: { code: vendor.code, name: vendor.name },
+    });
+
     sendCreated(res, vendor, 'Vendor created successfully');
   } catch (e) { next(e); }
 });
 
 router.patch('/:id', authorize('vendors:update'), async (req, res, next) => {
   try {
+    const dto = updateVendorSchema.parse(req.body);
     const vendor = await prisma.vendor.findFirst({
       where: { id: req.params.id, organizationId: req.user!.orgId, deletedAt: null },
     });
     if (!vendor) throw new NotFoundError('Vendor', req.params.id);
-    const updated = await prisma.vendor.update({
-      where: { id: req.params.id },
-      data: req.body,
+    const updated = await prisma.vendor.update({ where: { id: req.params.id }, data: dto });
+    await recordAuditLog({
+      organizationId: req.user!.orgId,
+      userId: req.user!.sub,
+      action: 'UPDATE',
+      resource: 'vendors',
+      resourceId: vendor.id,
+      newValues: dto as Record<string, unknown>,
     });
     sendSuccess(res, updated, 'Vendor updated');
   } catch (e) { next(e); }
@@ -122,9 +142,17 @@ router.patch('/:id', authorize('vendors:update'), async (req, res, next) => {
 
 router.patch('/:id/deactivate', authorize('vendors:update'), async (req, res, next) => {
   try {
-    await prisma.vendor.update({
-      where: { id: req.params.id },
-      data: { status: 'INACTIVE' },
+    const vendor = await prisma.vendor.findFirst({
+      where: { id: req.params.id, organizationId: req.user!.orgId, deletedAt: null },
+    });
+    if (!vendor) throw new NotFoundError('Vendor', req.params.id);
+    await prisma.vendor.update({ where: { id: req.params.id }, data: { status: 'INACTIVE' } });
+    await recordAuditLog({
+      organizationId: req.user!.orgId,
+      userId: req.user!.sub,
+      action: 'DEACTIVATE',
+      resource: 'vendors',
+      resourceId: vendor.id,
     });
     sendSuccess(res, null, 'Vendor deactivated');
   } catch (e) { next(e); }

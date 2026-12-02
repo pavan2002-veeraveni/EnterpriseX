@@ -19,8 +19,8 @@ export class AuthController {
   async refresh(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { refreshToken } = refreshTokenSchema.parse(req.body);
-      const tokens = await authService.refreshToken(refreshToken);
-      sendSuccess(res, tokens, 'Token refreshed');
+      const result = await authService.refreshToken(refreshToken);
+      sendSuccess(res, result, 'Token refreshed');
     } catch (error) {
       next(error);
     }
@@ -29,7 +29,7 @@ export class AuthController {
   async logout(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = req.user!.sub;
-      const { refreshToken } = req.body;
+      const { refreshToken } = req.body || {};
       await authService.logout(userId, refreshToken);
       sendSuccess(res, null, 'Logged out successfully');
     } catch (error) {

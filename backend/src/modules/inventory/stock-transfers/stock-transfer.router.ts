@@ -1,10 +1,12 @@
 import { Router } from 'express';
 import { authenticate } from '../../../middleware/authenticate';
-import { authorize } from '../../../middleware/authorize';
+import { authorize, enforceWarehouseBranchScope } from '../../../middleware/authorize';
 import { sendSuccess, sendCreated, sendPaginated } from '../../../common/response';
 import { getPagination } from '../../../common/pagination';
 import { prisma } from '../../../database/client';
-import { NotFoundError, BusinessRuleError } from '../../../common/errors';
+import { NotFoundError, BusinessRuleError, ConflictError } from '../../../common/errors';
+import { toDecimal, roundMoney, ZERO } from '../../../common/decimal';
+import { recordAuditLog } from '../../../common/audit';
 import { z } from 'zod';
 
 const router = Router();
@@ -17,7 +19,7 @@ const transferSchema = z.object({
   items: z.array(z.object({
     productId: z.string().uuid(),
     quantityRequest: z.number().positive(),
-  })).min(1)
+  })).min(1),
 });
 
 router.get('/', authorize('stock_transfers:read'), async (req, res, next) => {
@@ -28,14 +30,10 @@ router.get('/', authorize('stock_transfers:read'), async (req, res, next) => {
       prisma.stockTransfer.findMany({
         where: { organizationId: orgId },
         skip, take,
-        include: {
-          fromWarehouse: true,
-          toWarehouse: true,
-          items: true
-        },
-        orderBy: { createdAt: 'desc' }
+        include: { fromWarehouse: true, toWarehouse: true, items: true },
+        orderBy: { createdAt: 'desc' },
       }),
-      prisma.stockTransfer.count({ where: { organizationId: orgId } })
+      prisma.stockTransfer.count({ where: { organizationId: orgId } }),
     ]);
     sendPaginated(res, items, total, page, pageSize);
   } catch (e) { next(e); }
@@ -50,6 +48,13 @@ router.post('/', authorize('stock_transfers:create'), async (req, res, next) => 
       throw new BusinessRuleError('Source and destination warehouses cannot be the same');
     }
 
+    const [fromWh, toWh] = await Promise.all([
+      prisma.warehouse.findFirst({ where: { id: dto.fromWarehouseId, organizationId: orgId } }),
+      prisma.warehouse.findFirst({ where: { id: dto.toWarehouseId, organizationId: orgId } }),
+    ]);
+    if (!fromWh) throw new NotFoundError('Source Warehouse', dto.fromWarehouseId);
+    if (!toWh) throw new NotFoundError('Destination Warehouse', dto.toWarehouseId);
+
     const transfer = await prisma.stockTransfer.create({
       data: {
         organizationId: orgId,
@@ -58,13 +63,13 @@ router.post('/', authorize('stock_transfers:create'), async (req, res, next) => 
         notes: dto.notes,
         status: 'PENDING_APPROVAL',
         items: {
-          create: dto.items.map(i => ({
+          create: dto.items.map((i) => ({
             productId: i.productId,
             quantityRequest: i.quantityRequest,
-          }))
-        }
+          })),
+        },
       },
-      include: { items: true }
+      include: { items: true },
     });
     sendCreated(res, transfer, 'Stock transfer request created');
   } catch (e) { next(e); }
@@ -78,26 +83,35 @@ router.post('/:id/complete', authorize('stock_transfers:approve'), async (req, r
     const transfer = await prisma.$transaction(async (tx) => {
       const st = await tx.stockTransfer.findFirst({
         where: { id: req.params.id, organizationId: orgId },
-        include: { items: true }
+        include: { items: true },
       });
       if (!st) throw new NotFoundError('StockTransfer', req.params.id);
       if (st.status === 'COMPLETED') throw new BusinessRuleError('Transfer is already completed');
 
+      await enforceWarehouseBranchScope(userId, st.fromWarehouseId);
+
       for (const item of st.items) {
-        // 1. Deduct from source warehouse
         const srcBalance = await tx.stockBalance.findUnique({
-          where: { productId_warehouseId: { productId: item.productId, warehouseId: st.fromWarehouseId } }
+          where: { productId_warehouseId: { productId: item.productId, warehouseId: st.fromWarehouseId } },
         });
-        const qty = Number(item.quantityRequest);
-        if (!srcBalance || Number(srcBalance.quantityOnHand) < qty) {
-          throw new BusinessRuleError(`Insufficient stock in source warehouse for product ${item.productId}`);
+        const qty = toDecimal(item.quantityRequest);
+        const available = srcBalance
+          ? toDecimal(srcBalance.quantityOnHand).minus(toDecimal(srcBalance.quantityReserved))
+          : ZERO;
+
+        if (!srcBalance || available.lessThan(qty)) {
+          throw new BusinessRuleError(`Insufficient available stock in source warehouse for product ${item.productId}`);
         }
 
-        const newSrcQty = Number(srcBalance.quantityOnHand) - qty;
-        await tx.stockBalance.update({
-          where: { id: srcBalance.id },
-          data: { quantityOnHand: newSrcQty }
+        const newSrcQty = toDecimal(srcBalance.quantityOnHand).minus(qty);
+        const srcUpdate = await tx.stockBalance.updateMany({
+          where: { id: srcBalance.id, version: srcBalance.version },
+          data: { quantityOnHand: newSrcQty, version: { increment: 1 } },
         });
+        if (srcUpdate.count === 0) throw new ConflictError('Concurrent stock modification detected');
+
+        const unitCost = toDecimal(srcBalance.averageCost);
+        const moveCost = roundMoney(qty.times(unitCost));
 
         await tx.stockMovement.create({
           data: {
@@ -108,19 +122,20 @@ router.post('/:id/complete', authorize('stock_transfers:approve'), async (req, r
             referenceType: 'STOCK_TRANSFER',
             referenceId: st.id,
             quantity: qty,
-            unitCost: srcBalance.averageCost,
-            totalCost: qty * Number(srcBalance.averageCost),
+            unitCost,
+            totalCost: moveCost,
             runningBalance: newSrcQty,
-            createdById: userId
-          }
+            createdById: userId,
+          },
         });
 
-        // 2. Add to destination warehouse
         const destBalance = await tx.stockBalance.findUnique({
-          where: { productId_warehouseId: { productId: item.productId, warehouseId: st.toWarehouseId } }
+          where: { productId_warehouseId: { productId: item.productId, warehouseId: st.toWarehouseId } },
         });
-        const currentDestQty = destBalance ? Number(destBalance.quantityOnHand) : 0;
-        const newDestQty = currentDestQty + qty;
+        const currentDestQty = destBalance ? toDecimal(destBalance.quantityOnHand) : ZERO;
+        const currentDestCost = destBalance ? toDecimal(destBalance.averageCost) : ZERO;
+        const newDestQty = currentDestQty.plus(qty);
+        const newDestAvg = roundMoney(currentDestQty.times(currentDestCost).plus(moveCost).dividedBy(newDestQty));
 
         await tx.stockBalance.upsert({
           where: { productId_warehouseId: { productId: item.productId, warehouseId: st.toWarehouseId } },
@@ -128,11 +143,13 @@ router.post('/:id/complete', authorize('stock_transfers:approve'), async (req, r
             productId: item.productId,
             warehouseId: st.toWarehouseId,
             quantityOnHand: newDestQty,
-            averageCost: srcBalance.averageCost
+            averageCost: newDestAvg,
           },
           update: {
-            quantityOnHand: newDestQty
-          }
+            quantityOnHand: newDestQty,
+            averageCost: newDestAvg,
+            version: { increment: 1 },
+          },
         });
 
         await tx.stockMovement.create({
@@ -144,18 +161,37 @@ router.post('/:id/complete', authorize('stock_transfers:approve'), async (req, r
             referenceType: 'STOCK_TRANSFER',
             referenceId: st.id,
             quantity: qty,
-            unitCost: srcBalance.averageCost,
-            totalCost: qty * Number(srcBalance.averageCost),
+            unitCost,
+            totalCost: moveCost,
             runningBalance: newDestQty,
-            createdById: userId
-          }
+            createdById: userId,
+          },
+        });
+
+        await tx.stockTransferItem.update({
+          where: { id: item.id },
+          data: { quantitySent: qty, quantityReceived: qty },
         });
       }
 
-      return tx.stockTransfer.update({
+      const updated = await tx.stockTransfer.update({
         where: { id: st.id },
-        data: { status: 'COMPLETED', approvedById: userId, approvedAt: new Date(), transferDate: new Date() }
+        data: { status: 'COMPLETED', approvedById: userId, approvedAt: new Date(), transferDate: new Date() },
+        include: { items: true },
       });
+
+      await recordAuditLog(
+        {
+          organizationId: orgId,
+          userId,
+          action: 'COMPLETE_TRANSFER',
+          resource: 'stock_transfers',
+          resourceId: st.id,
+        },
+        tx
+      );
+
+      return updated;
     });
 
     sendSuccess(res, transfer, 'Stock transfer completed and ledger posted');

@@ -6,7 +6,10 @@ export interface AuthUser {
   firstName: string;
   lastName: string;
   organizationId: string;
+  branchId?: string | null;
+  departmentId?: string | null;
   roles: string[];
+  permissions: string[];
 }
 
 interface AuthState {
@@ -20,7 +23,7 @@ const initialState: AuthState = {
   user: null,
   accessToken: null,
   isAuthenticated: false,
-  isLoading: false,
+  isLoading: true,
 };
 
 export const authSlice = createSlice({

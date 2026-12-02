@@ -5,11 +5,11 @@ import compression from 'compression';
 import morgan from 'morgan';
 import { config } from './config';
 import { logger } from './config/logger';
+import { registerSwagger } from './config/swagger';
 import { requestIdMiddleware } from './middleware/requestId';
 import { generalRateLimiter } from './middleware/rateLimiter';
 import { errorHandler } from './middleware/errorHandler';
 
-// Route imports
 import authRoutes from './modules/auth/auth.router';
 import userRoutes from './modules/users/user.router';
 import organizationRoutes from './modules/organizations/organization.router';
@@ -34,13 +34,13 @@ import financialPeriodRoutes from './modules/finance/periods/period.router';
 import approvalRoutes from './modules/approvals/approval.router';
 import reportRoutes from './modules/reporting/report.router';
 import auditRoutes from './modules/audit/audit.router';
+import integrationRoutes from './modules/integrations/integration.router';
 
 export function createApp(): express.Application {
   const app = express();
 
-  // Security & utility middleware
   app.use(helmet({
-    contentSecurityPolicy: false, // Configured at Nginx level
+    contentSecurityPolicy: false,
   }));
   app.use(cors({
     origin: config.FRONTEND_URL,
@@ -57,17 +57,15 @@ export function createApp(): express.Application {
     skip: (req) => req.url === '/health',
   }));
 
-  // Rate limiting
   app.use('/api', generalRateLimiter);
 
-  // Health check
   app.get('/health', (_req, res) => {
     res.json({ status: 'ok', timestamp: new Date().toISOString(), version: '1.0.0' });
   });
 
-  // API routes
+  registerSwagger(app);
+
   const apiRouter = express.Router();
-  
   apiRouter.use('/auth', authRoutes);
   apiRouter.use('/users', userRoutes);
   apiRouter.use('/organizations', organizationRoutes);
@@ -92,15 +90,14 @@ export function createApp(): express.Application {
   apiRouter.use('/approvals', approvalRoutes);
   apiRouter.use('/reports', reportRoutes);
   apiRouter.use('/audit-logs', auditRoutes);
+  apiRouter.use('/integrations', integrationRoutes);
 
   app.use('/api/v1', apiRouter);
 
-  // 404 handler
   app.use((_req, res) => {
     res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Route not found' } });
   });
 
-  // Global error handler
   app.use(errorHandler);
 
   return app;

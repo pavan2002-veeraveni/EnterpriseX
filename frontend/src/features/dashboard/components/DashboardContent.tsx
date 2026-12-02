@@ -2,37 +2,11 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import {
-  DollarSign,
-  ShoppingCart,
-  Boxes,
-  TrendingUp,
-  FileCheck,
-  AlertTriangle,
-} from 'lucide-react';
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  LineChart,
-  Line,
-} from 'recharts';
-
-const mockTrendData = [
-  { month: 'Jan', revenue: 45000, purchases: 32000 },
-  { month: 'Feb', revenue: 52000, purchases: 38000 },
-  { month: 'Mar', revenue: 61000, purchases: 41000 },
-  { month: 'Apr', revenue: 58000, purchases: 35000 },
-  { month: 'May', revenue: 72000, purchases: 46000 },
-  { month: 'Jun', revenue: 84000, purchases: 52000 },
-];
+import { DollarSign, ShoppingCart, Boxes, FileCheck, AlertTriangle } from 'lucide-react';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LineChart, Line } from 'recharts';
 
 export function DashboardContent() {
-  const { data: dashboardData, isLoading } = useQuery({
+  const { data: dashboardData, isLoading, isError, error } = useQuery({
     queryKey: ['dashboard-kpi'],
     queryFn: async () => {
       const res = await api.get('/reports/dashboard');
@@ -40,14 +14,38 @@ export function DashboardContent() {
     },
   });
 
-  const kpi = dashboardData?.kpi || {
-    totalRevenue: 372000,
-    totalPurchases: 244000,
-    inventoryValuation: 185000,
-    accountsPayable: 42000,
-    accountsReceivable: 68000,
-    pendingApprovals: 4,
-  };
+  const { data: lowStockAlerts } = useQuery({
+    queryKey: ['low-stock-alerts'],
+    queryFn: async () => {
+      const res = await api.get('/inventory/alerts/low-stock');
+      return res.data.data;
+    },
+  });
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6" data-testid="dashboard-loading">
+        <div className="h-8 w-64 bg-slate-200 animate-pulse rounded" />
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-28 bg-slate-200 animate-pulse rounded-xl" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div role="alert" className="bg-red-50 border border-red-200 text-red-700 p-4 rounded-xl text-sm">
+        Failed to load dashboard metrics: {(error as Error).message}
+      </div>
+    );
+  }
+
+  const kpi = dashboardData.kpi;
+  const trends = dashboardData.trends || [];
+  const activities = dashboardData.recentActivities || [];
 
   return (
     <div className="space-y-6">
@@ -56,43 +54,44 @@ export function DashboardContent() {
           Executive Dashboard
         </h1>
         <p className="text-sm text-slate-500">
-          Real-time enterprise overview across Finance, Procurement, Inventory & Sales.
+          Live enterprise metrics from PostgreSQL across Finance, Procurement, Inventory & Sales.
         </p>
       </div>
 
-      {/* KPI Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white dark:bg-slate-800 p-5 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Revenue</span>
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Sales Order Revenue</span>
             <span className="p-2 bg-emerald-50 text-emerald-600 rounded-lg"><DollarSign className="w-4 h-4" /></span>
           </div>
           <div className="text-2xl font-bold text-slate-900 dark:text-white mt-2">
-            ${kpi.totalRevenue.toLocaleString()}
+            ${Number(kpi.totalRevenue).toLocaleString()}
           </div>
-          <div className="text-xs text-emerald-600 mt-1 font-medium">+14.2% from last month</div>
+          <div className="text-xs text-slate-500 mt-1">{kpi.totalSalesOrders} sales orders</div>
         </div>
 
         <div className="bg-white dark:bg-slate-800 p-5 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Purchases</span>
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Purchases</span>
             <span className="p-2 bg-blue-50 text-blue-600 rounded-lg"><ShoppingCart className="w-4 h-4" /></span>
           </div>
           <div className="text-2xl font-bold text-slate-900 dark:text-white mt-2">
-            ${kpi.totalPurchases.toLocaleString()}
+            ${Number(kpi.totalPurchases).toLocaleString()}
           </div>
-          <div className="text-xs text-blue-600 mt-1 font-medium">82 POs fulfilled</div>
+          <div className="text-xs text-slate-500 mt-1">{kpi.totalPurchaseOrders} purchase orders</div>
         </div>
 
         <div className="bg-white dark:bg-slate-800 p-5 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Inventory Value</span>
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Inventory Valuation</span>
             <span className="p-2 bg-amber-50 text-amber-600 rounded-lg"><Boxes className="w-4 h-4" /></span>
           </div>
           <div className="text-2xl font-bold text-slate-900 dark:text-white mt-2">
-            ${kpi.inventoryValuation.toLocaleString()}
+            ${Number(kpi.inventoryValuation).toLocaleString()}
           </div>
-          <div className="text-xs text-amber-600 mt-1 font-medium">Across 2 Warehouses</div>
+          <div className="text-xs text-slate-500 mt-1">
+            AP: ${Number(kpi.accountsPayable).toLocaleString()} | AR: ${Number(kpi.accountsReceivable).toLocaleString()}
+          </div>
         </div>
 
         <div className="bg-white dark:bg-slate-800 p-5 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
@@ -103,45 +102,84 @@ export function DashboardContent() {
           <div className="text-2xl font-bold text-slate-900 dark:text-white mt-2">
             {kpi.pendingApprovals}
           </div>
-          <div className="text-xs text-purple-600 mt-1 font-medium">Requires immediate action</div>
+          <div className="text-xs text-slate-500 mt-1">{lowStockAlerts?.length || 0} low-stock alerts</div>
         </div>
       </div>
 
-      {/* Charts Section */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-200 dark:border-slate-700">
-          <h2 className="font-bold text-base text-slate-900 dark:text-white mb-4">
-            Revenue vs. Purchases Trend
-          </h2>
-          <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={mockTrendData}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="month" />
-                <YAxis />
-                <Tooltip />
-                <Bar dataKey="revenue" fill="#3b82f6" name="Revenue ($)" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="purchases" fill="#94a3b8" name="Purchases ($)" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          <h2 className="font-bold text-base text-slate-900 dark:text-white mb-4">Revenue vs. Purchases Trend</h2>
+          {trends.length === 0 ? (
+            <div className="h-72 flex items-center justify-center text-sm text-slate-400">No monthly transaction data yet.</div>
+          ) : (
+            <div className="h-72">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={trends}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="month" />
+                  <YAxis />
+                  <Tooltip />
+                  <Bar dataKey="revenue" fill="#3b82f6" name="Sales ($)" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="purchases" fill="#94a3b8" name="Purchases ($)" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </div>
 
         <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-200 dark:border-slate-700">
-          <h2 className="font-bold text-base text-slate-900 dark:text-white mb-4">
-            Cash Flow & Working Capital
+          <h2 className="font-bold text-base text-slate-900 dark:text-white mb-4">Sales Order Trend</h2>
+          {trends.length === 0 ? (
+            <div className="h-72 flex items-center justify-center text-sm text-slate-400">No trend data available.</div>
+          ) : (
+            <div className="h-72">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={trends}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="month" />
+                  <YAxis />
+                  <Tooltip />
+                  <Line type="monotone" dataKey="revenue" stroke="#10b981" strokeWidth={2} name="Sales ($)" />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-200 dark:border-slate-700">
+          <h2 className="font-bold text-base mb-3 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-500" /> Low Stock Alerts
           </h2>
-          <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={mockTrendData}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="month" />
-                <YAxis />
-                <Tooltip />
-                <Line type="monotone" dataKey="revenue" stroke="#10b981" strokeWidth={2} name="Net Cash Flow" />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
+          {(!lowStockAlerts || lowStockAlerts.length === 0) ? (
+            <p className="text-sm text-slate-400">All products are above reorder levels.</p>
+          ) : (
+            <ul className="space-y-2 text-sm">
+              {lowStockAlerts.map((a: { product: { id: string; sku: string; name: string }; totalOnHand: number; reorderLevel: number }) => (
+                <li key={a.product.id} className="flex justify-between border-b pb-1">
+                  <span>{a.product.sku} – {a.product.name}</span>
+                  <span className="font-mono text-amber-600">{a.totalOnHand} / min {a.reorderLevel}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-200 dark:border-slate-700">
+          <h2 className="font-bold text-base mb-3">Recent Audit Activity</h2>
+          {activities.length === 0 ? (
+            <p className="text-sm text-slate-400">No recent audit events recorded.</p>
+          ) : (
+            <ul className="space-y-2 text-xs">
+              {activities.map((act: { id: string; action: string; resource: string; createdAt: string }) => (
+                <li key={act.id} className="flex justify-between border-b pb-1">
+                  <span className="font-medium">{act.action} on {act.resource}</span>
+                  <span className="text-slate-400">{new Date(act.createdAt).toLocaleString()}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </div>
     </div>

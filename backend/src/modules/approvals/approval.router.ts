@@ -1,13 +1,20 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate';
-import { authorize } from '../../middleware/authorize';
+import { authorize, enforceApprovalLimit } from '../../middleware/authorize';
 import { sendSuccess, sendPaginated } from '../../common/response';
 import { getPagination } from '../../common/pagination';
 import { prisma } from '../../database/client';
-import { NotFoundError } from '../../common/errors';
+import { NotFoundError, BusinessRuleError } from '../../common/errors';
+import { recordAuditLog } from '../../common/audit';
+import { z } from 'zod';
 
 const router = Router();
 router.use(authenticate);
+
+const approvalActionSchema = z.object({
+  action: z.enum(['APPROVED', 'REJECTED', 'COMMENTED']),
+  comments: z.string().optional(),
+});
 
 router.get('/pending', authorize('approvals:read'), async (req, res, next) => {
   try {
@@ -21,13 +28,13 @@ router.get('/pending', authorize('approvals:read'), async (req, res, next) => {
         include: {
           purchaseOrder: { include: { vendor: true } },
           purchaseRequisition: true,
-          salesOrder: true,
+          salesOrder: { include: { customer: true } },
           invoice: true,
-          actions: { include: { approver: true } }
+          actions: { include: { approver: { select: { id: true, firstName: true, lastName: true } } } },
         },
-        orderBy: { createdAt: 'desc' }
+        orderBy: { createdAt: 'desc' },
       }),
-      prisma.approvalRequest.count({ where: { organizationId: orgId, status: 'PENDING' } })
+      prisma.approvalRequest.count({ where: { organizationId: orgId, status: 'PENDING' } }),
     ]);
     sendPaginated(res, items, total, page, pageSize);
   } catch (e) { next(e); }
@@ -35,11 +42,21 @@ router.get('/pending', authorize('approvals:read'), async (req, res, next) => {
 
 router.post('/:id/action', authorize('approvals:approve'), async (req, res, next) => {
   try {
-    const { action, comments } = req.body; // APPROVED or REJECTED
+    const { action, comments } = approvalActionSchema.parse(req.body);
+    const orgId = req.user!.orgId;
     const userId = req.user!.sub;
 
-    const approvalReq = await prisma.approvalRequest.findUnique({ where: { id: req.params.id } });
+    const approvalReq = await prisma.approvalRequest.findFirst({
+      where: { id: req.params.id, organizationId: orgId },
+    });
     if (!approvalReq) throw new NotFoundError('ApprovalRequest', req.params.id);
+    if (approvalReq.status !== 'PENDING') {
+      throw new BusinessRuleError('Approval request is no longer pending');
+    }
+
+    if (action === 'APPROVED' && approvalReq.amount) {
+      await enforceApprovalLimit(userId, approvalReq.referenceType, approvalReq.amount.toString());
+    }
 
     const updated = await prisma.$transaction(async (tx) => {
       await tx.approvalAction.create({
@@ -48,14 +65,65 @@ router.post('/:id/action', authorize('approvals:approve'), async (req, res, next
           approverId: userId,
           action,
           comments,
-          stepNumber: approvalReq.currentStep
-        }
+          stepNumber: approvalReq.currentStep,
+        },
       });
 
-      return tx.approvalRequest.update({
+      if (action === 'COMMENTED') {
+        return approvalReq;
+      }
+
+      const newStatus = action === 'APPROVED' ? 'APPROVED' : 'REJECTED';
+
+      if (approvalReq.purchaseOrderId) {
+        await tx.purchaseOrder.update({
+          where: { id: approvalReq.purchaseOrderId },
+          data: {
+            status: newStatus,
+            ...(action === 'APPROVED' ? { approvedById: userId, approvedAt: new Date() } : {}),
+          },
+        });
+      }
+      if (approvalReq.purchaseRequisitionId) {
+        await tx.purchaseRequisition.update({
+          where: { id: approvalReq.purchaseRequisitionId },
+          data: { status: newStatus },
+        });
+      }
+      if (approvalReq.salesOrderId) {
+        await tx.salesOrder.update({
+          where: { id: approvalReq.salesOrderId },
+          data: {
+            status: newStatus,
+            ...(action === 'APPROVED' ? { approvedById: userId, approvedAt: new Date() } : {}),
+          },
+        });
+      }
+      if (approvalReq.invoiceId) {
+        await tx.invoice.update({
+          where: { id: approvalReq.invoiceId },
+          data: { status: action === 'APPROVED' ? 'APPROVED' : 'CANCELLED' },
+        });
+      }
+
+      const resReq = await tx.approvalRequest.update({
         where: { id: approvalReq.id },
-        data: { status: action === 'APPROVED' ? 'APPROVED' : 'REJECTED' }
+        data: { status: newStatus },
       });
+
+      await recordAuditLog(
+        {
+          organizationId: orgId,
+          userId,
+          action: `APPROVAL_${action}`,
+          resource: 'approvals',
+          resourceId: approvalReq.id,
+          newValues: { referenceType: approvalReq.referenceType, comments },
+        },
+        tx
+      );
+
+      return resReq;
     });
 
     sendSuccess(res, updated, `Approval request ${action.toLowerCase()}`);

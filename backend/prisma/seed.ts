@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, AccountType, NormalBalance } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
@@ -6,7 +6,7 @@ const prisma = new PrismaClient();
 async function main() {
   console.log('🌱 Starting EnterpriseX database seed...');
 
-  // Organization
+  // 1. Organization
   const org = await prisma.organization.upsert({
     where: { code: 'EX-CORP' },
     update: {},
@@ -26,9 +26,8 @@ async function main() {
       phone: '+1-415-555-0100',
     },
   });
-  console.log(`✅ Organization: ${org.name}`);
 
-  // Branches
+  // 2. Branches
   const hqBranch = await prisma.branch.upsert({
     where: { organizationId_code: { organizationId: org.id, code: 'HQ' } },
     update: {},
@@ -51,7 +50,15 @@ async function main() {
     },
   });
 
-  // Warehouses
+  // 3. Departments
+  const existingDept = await prisma.department.findFirst({ where: { branchId: hqBranch.id, code: 'FIN' } });
+  const finDept =
+    existingDept ||
+    (await prisma.department.create({
+      data: { branchId: hqBranch.id, name: 'Finance & Accounting', code: 'FIN' },
+    }));
+
+  // 4. Warehouses
   const mainWarehouse = await prisma.warehouse.upsert({
     where: { organizationId_code: { organizationId: org.id, code: 'WH-MAIN' } },
     update: {},
@@ -63,7 +70,7 @@ async function main() {
     },
   });
 
-  const eastWarehouse = await prisma.warehouse.upsert({
+  await prisma.warehouse.upsert({
     where: { organizationId_code: { organizationId: org.id, code: 'WH-EAST' } },
     update: {},
     create: {
@@ -74,7 +81,7 @@ async function main() {
     },
   });
 
-  // Permissions
+  // 5. Permissions
   const permissionDefs = [
     { resource: 'users', action: 'read' },
     { resource: 'users', action: 'create' },
@@ -132,87 +139,162 @@ async function main() {
     { resource: 'audit_logs', action: 'read' },
   ];
 
+  const permMap: Record<string, string> = {};
   for (const perm of permissionDefs) {
-    await prisma.permission.upsert({
+    const p = await prisma.permission.upsert({
       where: { resource_action: { resource: perm.resource, action: perm.action } },
       update: {},
       create: { resource: perm.resource, action: perm.action, description: `${perm.action} ${perm.resource}` },
     });
+    permMap[`${perm.resource}:${perm.action}`] = p.id;
   }
 
-  // Roles & Users
-  const roles = [
-    { code: 'ERP_ADMIN', name: 'ERP Administrator' },
-    { code: 'FINANCE_OFFICER', name: 'Finance Officer' },
-    { code: 'PROCUREMENT_OFFICER', name: 'Procurement Officer' },
-    { code: 'WAREHOUSE_OPERATOR', name: 'Warehouse Operator' },
-    { code: 'SALES_USER', name: 'Sales User' },
-    { code: 'DEPARTMENT_MANAGER', name: 'Department Manager' },
+  // 6. Roles + RolePermission mappings
+  const roleDefinitions = [
+    {
+      code: 'ERP_ADMIN',
+      name: 'ERP Administrator',
+      permissions: permissionDefs.map((p) => `${p.resource}:${p.action}`),
+    },
+    {
+      code: 'FINANCE_OFFICER',
+      name: 'Finance Officer',
+      permissions: [
+        'accounts:read', 'accounts:create', 'accounts:update',
+        'journals:read', 'journals:create', 'journals:post',
+        'invoices:read', 'invoices:create', 'invoices:approve', 'invoices:post',
+        'payments:read', 'payments:create', 'payments:approve',
+        'reports:read', 'reports:export',
+        'customers:read', 'vendors:read',
+        'approvals:read', 'approvals:approve',
+      ],
+    },
+    {
+      code: 'PROCUREMENT_OFFICER',
+      name: 'Procurement Officer',
+      permissions: [
+        'vendors:read', 'vendors:create', 'vendors:update',
+        'purchase_requisitions:read', 'purchase_requisitions:create', 'purchase_requisitions:update',
+        'purchase_orders:read', 'purchase_orders:create', 'purchase_orders:update',
+        'goods_receipts:read', 'goods_receipts:create',
+        'products:read', 'inventory:read', 'invoices:read', 'invoices:create',
+        'reports:read',
+      ],
+    },
+    {
+      code: 'WAREHOUSE_OPERATOR',
+      name: 'Warehouse Operator',
+      permissions: [
+        'inventory:read', 'inventory:adjust',
+        'goods_receipts:read', 'goods_receipts:create', 'goods_receipts:verify',
+        'stock_transfers:read', 'stock_transfers:create', 'stock_transfers:approve',
+        'products:read', 'purchase_orders:read', 'sales_orders:read',
+        'reports:read',
+      ],
+    },
+    {
+      code: 'SALES_USER',
+      name: 'Sales User',
+      permissions: [
+        'customers:read', 'customers:create', 'customers:update',
+        'sales_orders:read', 'sales_orders:create', 'sales_orders:update',
+        'products:read', 'inventory:read', 'invoices:read',
+        'reports:read',
+      ],
+    },
+    {
+      code: 'DEPARTMENT_MANAGER',
+      name: 'Department Manager',
+      permissions: [
+        'purchase_requisitions:read', 'purchase_requisitions:create', 'purchase_requisitions:approve',
+        'purchase_orders:read', 'purchase_orders:approve',
+        'sales_orders:read', 'sales_orders:approve',
+        'approvals:read', 'approvals:approve',
+        'reports:read', 'inventory:read',
+      ],
+    },
   ];
 
   const roleMap: Record<string, string> = {};
-  for (const r of roles) {
+  for (const r of roleDefinitions) {
     const role = await prisma.role.upsert({
       where: { organizationId_code: { organizationId: org.id, code: r.code } },
-      update: {},
-      create: { organizationId: org.id, code: r.code, name: r.name, isSystem: true }
+      update: { name: r.name, isActive: true },
+      create: { organizationId: org.id, code: r.code, name: r.name, isSystem: true, isActive: true },
     });
     roleMap[r.code] = role.id;
+
+    for (const permKey of r.permissions) {
+      const permId = permMap[permKey];
+      if (permId) {
+        await prisma.rolePermission.upsert({
+          where: { roleId_permissionId: { roleId: role.id, permissionId: permId } },
+          update: {},
+          create: { roleId: role.id, permissionId: permId },
+        });
+      }
+    }
   }
 
+  // 7. Users
   const users = [
-    { email: 'admin@enterprisex.com', pass: 'Admin@123456', first: 'System', last: 'Administrator', role: 'ERP_ADMIN' },
-    { email: 'finance@enterprisex.com', pass: 'Finance@123', first: 'Sarah', last: 'Finance', role: 'FINANCE_OFFICER' },
-    { email: 'procurement@enterprisex.com', pass: 'Procure@123', first: 'John', last: 'Procurement', role: 'PROCUREMENT_OFFICER' },
-    { email: 'warehouse@enterprisex.com', pass: 'Warehouse@1', first: 'Mike', last: 'Warehouse', role: 'WAREHOUSE_OPERATOR' },
-    { email: 'sales@enterprisex.com', pass: 'Sales@12345', first: 'Emma', last: 'Sales', role: 'SALES_USER' },
-    { email: 'manager@enterprisex.com', pass: 'Manager@123', first: 'David', last: 'Manager', role: 'DEPARTMENT_MANAGER' },
+    { email: 'admin@enterprisex.com', pass: 'Admin@123456', first: 'System', last: 'Administrator', role: 'ERP_ADMIN', branchId: hqBranch.id },
+    { email: 'finance@enterprisex.com', pass: 'Finance@1234', first: 'Sarah', last: 'Finance', role: 'FINANCE_OFFICER', branchId: hqBranch.id },
+    { email: 'procurement@enterprisex.com', pass: 'Procure@1234', first: 'John', last: 'Procurement', role: 'PROCUREMENT_OFFICER', branchId: hqBranch.id },
+    { email: 'warehouse@enterprisex.com', pass: 'Warehouse@12', first: 'Mike', last: 'Warehouse', role: 'WAREHOUSE_OPERATOR', branchId: hqBranch.id },
+    { email: 'sales@enterprisex.com', pass: 'Sales@123456', first: 'Emma', last: 'Sales', role: 'SALES_USER', branchId: hqBranch.id },
+    { email: 'manager@enterprisex.com', pass: 'Manager@1234', first: 'David', last: 'Manager', role: 'DEPARTMENT_MANAGER', branchId: hqBranch.id },
   ];
 
+  let adminUserId = '';
   for (const u of users) {
     const passwordHash = await bcrypt.hash(u.pass, 10);
     const user = await prisma.user.upsert({
       where: { email: u.email },
-      update: {},
+      update: { isActive: true },
       create: {
         organizationId: org.id,
+        branchId: u.branchId,
+        departmentId: finDept.id,
         email: u.email,
         passwordHash,
         firstName: u.first,
         lastName: u.last,
-      }
+      },
     });
+    if (u.role === 'ERP_ADMIN') adminUserId = user.id;
 
     const roleId = roleMap[u.role];
     if (roleId) {
       await prisma.userRole.upsert({
         where: { userId_roleId: { userId: user.id, roleId } },
         update: {},
-        create: { userId: user.id, roleId }
+        create: { userId: user.id, roleId },
       });
     }
 
     if (['ERP_ADMIN', 'DEPARTMENT_MANAGER', 'FINANCE_OFFICER'].includes(u.role)) {
-      for (const mod of ['PURCHASE_ORDER', 'INVOICE', 'PAYMENT']) {
+      for (const mod of ['PURCHASE_ORDER', 'SALES_ORDER', 'INVOICE', 'PAYMENT']) {
         await prisma.userApprovalLimit.upsert({
           where: { userId_module: { userId: user.id, module: mod } },
           update: {},
           create: {
             userId: user.id,
             module: mod,
-            limitAmount: u.role === 'ERP_ADMIN' ? 9999999 : 50000
-          }
+            limitAmount: u.role === 'ERP_ADMIN' ? 9999999 : 50000,
+          },
         });
       }
     }
   }
 
-  // Categories & Products
-  const cat = await prisma.productCategory.create({
-    data: { organizationId: org.id, code: 'ELECTRONICS', name: 'Electronics' }
-  }).catch(() => null);
-
-  const catId = cat ? cat.id : undefined;
+  // 8. Categories & Products
+  let cat = await prisma.productCategory.findFirst({ where: { organizationId: org.id, code: 'ELECTRONICS' } });
+  if (!cat) {
+    cat = await prisma.productCategory.create({
+      data: { organizationId: org.id, code: 'ELECTRONICS', name: 'Electronics' },
+    });
+  }
 
   const products = [
     { sku: 'LAPTOP-001', name: 'Business Laptop 15"', cost: 800, price: 1200, reorder: 5 },
@@ -220,6 +302,7 @@ async function main() {
     { sku: 'KEYBOARD-001', name: 'Mechanical Keyboard', cost: 50, price: 120, reorder: 10 },
   ];
 
+  const productIds: string[] = [];
   for (const p of products) {
     const prod = await prisma.product.upsert({
       where: { organizationId_sku: { organizationId: org.id, sku: p.sku } },
@@ -228,13 +311,14 @@ async function main() {
         organizationId: org.id,
         sku: p.sku,
         name: p.name,
-        categoryId: catId,
+        categoryId: cat.id,
         standardCost: p.cost,
         sellingPrice: p.price,
         reorderLevel: p.reorder,
-        unitOfMeasure: 'EA'
-      }
+        unitOfMeasure: 'EA',
+      },
     });
+    productIds.push(prod.id);
 
     await prisma.stockBalance.upsert({
       where: { productId_warehouseId: { productId: prod.id, warehouseId: mainWarehouse.id } },
@@ -243,13 +327,13 @@ async function main() {
         productId: prod.id,
         warehouseId: mainWarehouse.id,
         quantityOnHand: p.reorder * 3,
-        averageCost: p.cost
-      }
+        averageCost: p.cost,
+      },
     });
   }
 
-  // Vendors & Customers
-  await prisma.vendor.upsert({
+  // 9. Vendors & Customers
+  const vendor = await prisma.vendor.upsert({
     where: { organizationId_code: { organizationId: org.id, code: 'VENDOR-TECH' } },
     update: {},
     create: {
@@ -257,32 +341,36 @@ async function main() {
       code: 'VENDOR-TECH',
       name: 'TechPro Supplies Inc.',
       paymentTerms: 30,
-      currency: 'USD'
-    }
+      currency: 'USD',
+    },
   });
 
-  await prisma.customer.upsert({
+  const customer = await prisma.customer.upsert({
     where: { organizationId_code: { organizationId: org.id, code: 'CUST-001' } },
     update: {},
     create: {
       organizationId: org.id,
       code: 'CUST-001',
       name: 'Acme Corporation',
+      email: 'billing@acme-corp.example',
       paymentTerms: 30,
       creditLimit: 50000,
-      currency: 'USD'
-    }
+      currency: 'USD',
+    },
   });
 
-  // Chart of accounts
-  const accounts = [
+  // 10. Chart of Accounts (including 2100 GRNI & 2200 Tax Payable & 5100 Purchase Expense)
+  const accounts: Array<{ code: string; name: string; type: AccountType; normal: NormalBalance }> = [
     { code: '1000', name: 'Cash and Cash Equivalents', type: 'ASSET', normal: 'DEBIT' },
     { code: '1100', name: 'Accounts Receivable', type: 'ASSET', normal: 'DEBIT' },
     { code: '1200', name: 'Inventory', type: 'ASSET', normal: 'DEBIT' },
     { code: '2000', name: 'Accounts Payable', type: 'LIABILITY', normal: 'CREDIT' },
+    { code: '2100', name: 'Accrued Liabilities (GRNI)', type: 'LIABILITY', normal: 'CREDIT' },
+    { code: '2200', name: 'Tax Payable', type: 'LIABILITY', normal: 'CREDIT' },
     { code: '3000', name: 'Retained Earnings', type: 'EQUITY', normal: 'CREDIT' },
     { code: '4000', name: 'Sales Revenue', type: 'REVENUE', normal: 'CREDIT' },
     { code: '5000', name: 'Cost of Goods Sold', type: 'EXPENSE', normal: 'DEBIT' },
+    { code: '5100', name: 'Purchase Expenses', type: 'EXPENSE', normal: 'DEBIT' },
   ];
 
   for (const acc of accounts) {
@@ -293,28 +381,112 @@ async function main() {
         organizationId: org.id,
         code: acc.code,
         name: acc.name,
-        accountType: acc.type as any,
-        normalBalance: acc.normal as any,
-        isSystem: true
-      }
+        accountType: acc.type,
+        normalBalance: acc.normal,
+        isSystem: true,
+      },
     });
   }
 
-  // Financial Period
-  const year = new Date().getFullYear();
-  await prisma.financialPeriod.create({
-    data: {
-      organizationId: org.id,
-      name: `FY ${year}`,
-      startDate: new Date(`${year}-01-01`),
-      endDate: new Date(`${year}-12-31`),
-      status: 'OPEN'
-    }
-  }).catch(() => null);
+  // 11. Financial Period
+  const year = new Date().getUTCFullYear();
+  let period = await prisma.financialPeriod.findFirst({ where: { organizationId: org.id, name: `FY ${year}` } });
+  if (!period) {
+    period = await prisma.financialPeriod.create({
+      data: {
+        organizationId: org.id,
+        name: `FY ${year}`,
+        startDate: new Date(`${year}-01-01T00:00:00.000Z`),
+        endDate: new Date(`${year}-12-31T23:59:59.999Z`),
+        status: 'OPEN',
+      },
+    });
+  }
 
-  console.log('🎉 EnterpriseX database seed completed!');
+  // 12. Tax Configuration
+  await prisma.taxConfiguration.upsert({
+    where: { organizationId_code: { organizationId: org.id, code: 'STD-VAT' } },
+    update: {},
+    create: {
+      organizationId: org.id,
+      name: 'Standard VAT 10%',
+      code: 'STD-VAT',
+      rate: 0.10,
+      taxType: 'VAT',
+      isDefault: true,
+    },
+  });
+
+  // 13. Sample Purchase Order & Sales Order
+  if (productIds.length > 0 && adminUserId) {
+    await prisma.purchaseOrder.upsert({
+      where: { organizationId_poNumber: { organizationId: org.id, poNumber: 'PO-SEED-001' } },
+      update: {},
+      create: {
+        organizationId: org.id,
+        poNumber: 'PO-SEED-001',
+        vendorId: vendor.id,
+        createdById: adminUserId,
+        subtotal: 4000,
+        taxAmount: 400,
+        totalAmount: 4400,
+        status: 'APPROVED',
+        approvedById: adminUserId,
+        approvedAt: new Date(),
+        items: {
+          create: [{
+            productId: productIds[0],
+            description: 'Business Laptop 15"',
+            quantity: 5,
+            unitPrice: 800,
+            taxRate: 0.1,
+            taxAmount: 400,
+            totalPrice: 4400,
+          }],
+        },
+      },
+    });
+
+    await prisma.salesOrder.upsert({
+      where: { organizationId_soNumber: { organizationId: org.id, soNumber: 'SO-SEED-001' } },
+      update: {},
+      create: {
+        organizationId: org.id,
+        soNumber: 'SO-SEED-001',
+        customerId: customer.id,
+        createdById: adminUserId,
+        subtotal: 2400,
+        discountAmount: 0,
+        taxAmount: 240,
+        totalAmount: 2640,
+        status: 'APPROVED',
+        approvedById: adminUserId,
+        approvedAt: new Date(),
+        items: {
+          create: [{
+            productId: productIds[0],
+            description: 'Business Laptop 15"',
+            quantity: 2,
+            unitPrice: 1200,
+            discountPct: 0,
+            discountAmt: 0,
+            taxRate: 0.1,
+            taxAmount: 240,
+            totalPrice: 2640,
+          }],
+        },
+      },
+    });
+  }
+
+  console.log('🎉 EnterpriseX database seed completed with full RBAC RolePermissions!');
 }
 
 main()
-  .catch((e) => { console.error('❌ Seed failed:', e); process.exit(1); })
-  .finally(async () => { await prisma.$disconnect(); });
+  .catch((e) => {
+    console.error('❌ Seed failed:', e);
+    process.exit(1);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });

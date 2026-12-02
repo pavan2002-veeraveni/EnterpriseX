@@ -13,13 +13,37 @@ concurrency:
 
 jobs:
   backend-checks:
-    name: Backend Lint, Type-Check, Build & Tests
+    name: Backend Lint, Type-Check, Build, Unit & PostgreSQL Integration Tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: erp_user
+          POSTGRES_PASSWORD: erp_password
+          POSTGRES_DB: enterprisex_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     defaults:
       run:
         working-directory: ./backend
     env:
       DATABASE_URL: postgresql://erp_user:erp_password@localhost:5432/enterprisex_test
+      REDIS_URL: redis://localhost:6379
       JWT_SECRET: ci_test_jwt_secret_key_at_least_32_characters_long
       JWT_REFRESH_SECRET: ci_test_refresh_secret_key_at_least_32_chars
       NODE_ENV: test
@@ -33,10 +57,13 @@ jobs:
       - run: npm ci
       - run: npx prisma validate
       - run: npx prisma generate
+      - run: npx prisma migrate deploy
+      - run: npm run db:seed
       - run: npm run lint
       - run: npm run type-check
       - run: npm run build
       - run: npm test
+      - run: npm run test:db
 
   python-analytics:
     name: Python Analytics Test Suite
@@ -53,7 +80,7 @@ jobs:
       - run: pytest tests/ -v
 
   frontend-build:
-    name: Frontend Type-Check & Next.js Build
+    name: Frontend Lint, Type-Check, Vitest & Next.js Build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -67,4 +94,5 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --legacy-peer-deps
       - run: npm run type-check
+      - run: npm test
       - run: npm run build

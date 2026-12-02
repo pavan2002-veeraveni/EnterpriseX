@@ -8,6 +8,7 @@ const ctrl = new UserController();
 
 router.use(authenticate);
 
+router.get('/roles', authorize('users:read'), ctrl.listRoles.bind(ctrl));
 router.get('/', authorize('users:read'), ctrl.list.bind(ctrl));
 router.get('/:id', authorize('users:read'), ctrl.getById.bind(ctrl));
 router.post('/', authorize('users:create'), ctrl.create.bind(ctrl));

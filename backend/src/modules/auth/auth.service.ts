@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import { prisma } from '../../database/client';
 import { config } from '../../config';
 import { logger } from '../../config/logger';
+import { recordAuditLog } from '../../common/audit';
 import {
   AuthenticationError,
   NotFoundError,
@@ -23,23 +24,35 @@ export interface AuthUser {
   firstName: string;
   lastName: string;
   organizationId: string;
+  branchId?: string | null;
+  departmentId?: string | null;
   roles: string[];
+  permissions: string[];
 }
 
 export class AuthService {
-  async login(dto: LoginDto, ipAddress?: string, userAgent?: string): Promise<{ tokens: TokenPair; user: AuthUser }> {
-    // Find user
+  async login(
+    dto: LoginDto,
+    ipAddress?: string,
+    userAgent?: string
+  ): Promise<{ tokens: TokenPair; user: AuthUser }> {
     const user = await prisma.user.findUnique({
       where: { email: dto.email.toLowerCase() },
       include: {
         userRoles: {
-          include: { role: { select: { code: true } } },
+          where: { role: { isActive: true } },
+          include: {
+            role: {
+              include: {
+                rolePermissions: { include: { permission: true } },
+              },
+            },
+          },
         },
       },
     });
 
-    // Audit the attempt
-    const logAttempt = async (success: boolean, reason?: string) => {
+    const logAttempt = async (success: boolean, reason?: string): Promise<void> => {
       await prisma.loginAudit.create({
         data: {
           userId: user?.id,
@@ -57,7 +70,7 @@ export class AuthService {
       throw new AuthenticationError('Invalid email or password');
     }
 
-    if (!user.isActive) {
+    if (!user.isActive || user.deletedAt) {
       await logAttempt(false, 'ACCOUNT_INACTIVE');
       throw new AuthenticationError('Your account has been deactivated. Contact your administrator.');
     }
@@ -68,17 +81,32 @@ export class AuthService {
       throw new AuthenticationError('Invalid email or password');
     }
 
-    // Generate tokens
     const roles = user.userRoles.map((ur) => ur.role.code);
-    const tokens = await this.generateTokenPair(user.id, user.organizationId, user.email, roles);
+    const permissions = this.extractPermissions(user.userRoles);
+    const tokens = await this.generateTokenPair(
+      user.id,
+      user.organizationId,
+      user.email,
+      roles,
+      ipAddress,
+      userAgent
+    );
 
-    // Update last login
     await prisma.user.update({
       where: { id: user.id },
       data: { lastLoginAt: new Date() },
     });
 
     await logAttempt(true);
+    await recordAuditLog({
+      organizationId: user.organizationId,
+      userId: user.id,
+      action: 'LOGIN',
+      resource: 'auth',
+      resourceId: user.id,
+      ipAddress,
+      userAgent,
+    });
 
     return {
       tokens,
@@ -88,13 +116,15 @@ export class AuthService {
         firstName: user.firstName,
         lastName: user.lastName,
         organizationId: user.organizationId,
+        branchId: user.branchId,
+        departmentId: user.departmentId,
         roles,
+        permissions,
       },
     };
   }
 
-  async refreshToken(refreshToken: string): Promise<TokenPair> {
-    // Hash the provided token and find in DB
+  async refreshToken(refreshToken: string): Promise<{ tokens: TokenPair; user: AuthUser }> {
     const tokenHash = this.hashToken(refreshToken);
     const stored = await prisma.refreshToken.findUnique({
       where: { tokenHash },
@@ -102,7 +132,14 @@ export class AuthService {
         user: {
           include: {
             userRoles: {
-              include: { role: { select: { code: true } } },
+              where: { role: { isActive: true } },
+              include: {
+                role: {
+                  include: {
+                    rolePermissions: { include: { permission: true } },
+                  },
+                },
+              },
             },
           },
         },
@@ -113,24 +150,38 @@ export class AuthService {
       throw new AuthenticationError('Invalid or expired refresh token');
     }
 
-    if (!stored.user.isActive) {
+    if (!stored.user.isActive || stored.user.deletedAt) {
       throw new AuthenticationError('Account is inactive');
     }
 
-    // Rotate: revoke old token
     await prisma.refreshToken.update({
       where: { id: stored.id },
       data: { isRevoked: true, revokedAt: new Date() },
     });
 
-    // Issue new pair
     const roles = stored.user.userRoles.map((ur) => ur.role.code);
-    return this.generateTokenPair(
+    const permissions = this.extractPermissions(stored.user.userRoles);
+    const tokens = await this.generateTokenPair(
       stored.user.id,
       stored.user.organizationId,
       stored.user.email,
       roles
     );
+
+    return {
+      tokens,
+      user: {
+        id: stored.user.id,
+        email: stored.user.email,
+        firstName: stored.user.firstName,
+        lastName: stored.user.lastName,
+        organizationId: stored.user.organizationId,
+        branchId: stored.user.branchId,
+        departmentId: stored.user.departmentId,
+        roles,
+        permissions,
+      },
+    };
   }
 
   async logout(userId: string, refreshToken?: string): Promise<void> {
@@ -141,7 +192,6 @@ export class AuthService {
         data: { isRevoked: true, revokedAt: new Date() },
       });
     } else {
-      // Revoke all refresh tokens for the user
       await prisma.refreshToken.updateMany({
         where: { userId, isRevoked: false },
         data: { isRevoked: true, revokedAt: new Date() },
@@ -160,19 +210,33 @@ export class AuthService {
     const passwordHash = await bcrypt.hash(dto.newPassword, config.BCRYPT_ROUNDS);
     await prisma.user.update({ where: { id: userId }, data: { passwordHash } });
 
-    // Revoke all existing refresh tokens
     await prisma.refreshToken.updateMany({
       where: { userId, isRevoked: false },
       data: { isRevoked: true, revokedAt: new Date() },
     });
+
+    await recordAuditLog({
+      organizationId: user.organizationId,
+      userId,
+      action: 'PASSWORD_CHANGE',
+      resource: 'users',
+      resourceId: userId,
+    });
   }
 
-  async getProfile(userId: string): Promise<AuthUser & { branchId?: string | null; departmentId?: string | null }> {
+  async getProfile(userId: string): Promise<AuthUser> {
     const user = await prisma.user.findUnique({
       where: { id: userId },
       include: {
         userRoles: {
-          include: { role: { select: { code: true, name: true } } },
+          where: { role: { isActive: true } },
+          include: {
+            role: {
+              include: {
+                rolePermissions: { include: { permission: true } },
+              },
+            },
+          },
         },
       },
     });
@@ -187,14 +251,33 @@ export class AuthService {
       branchId: user.branchId,
       departmentId: user.departmentId,
       roles: user.userRoles.map((ur) => ur.role.code),
+      permissions: this.extractPermissions(user.userRoles),
     };
+  }
+
+  private extractPermissions(
+    userRoles: Array<{
+      role: {
+        rolePermissions: Array<{ permission: { resource: string; action: string } }>;
+      };
+    }>
+  ): string[] {
+    const perms = new Set<string>();
+    for (const ur of userRoles) {
+      for (const rp of ur.role.rolePermissions) {
+        perms.add(`${rp.permission.resource}:${rp.permission.action}`);
+      }
+    }
+    return Array.from(perms);
   }
 
   private async generateTokenPair(
     userId: string,
     orgId: string,
     email: string,
-    roles: string[]
+    roles: string[],
+    ipAddress?: string,
+    userAgent?: string
   ): Promise<TokenPair> {
     const payload = { sub: userId, orgId, email, roles };
     const accessToken = jwt.sign(payload, config.JWT_SECRET, {
@@ -208,13 +291,13 @@ export class AuthService {
     expiresAt.setDate(expiresAt.getDate() + 7);
 
     await prisma.refreshToken.create({
-      data: { userId, tokenHash, expiresAt },
+      data: { userId, tokenHash, expiresAt, ipAddress, userAgent },
     });
 
     return {
       accessToken,
       refreshToken: refreshTokenValue,
-      expiresIn: 15 * 60, // 15 minutes in seconds
+      expiresIn: 15 * 60,
     };
   }
 

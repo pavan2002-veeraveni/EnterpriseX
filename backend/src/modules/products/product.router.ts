@@ -14,7 +14,7 @@ const createProductSchema = z.object({
   sku: z.string().min(1),
   name: z.string().min(1),
   description: z.string().optional(),
-  categoryId: z.string().optional(),
+  categoryId: z.string().uuid().optional(),
   unitOfMeasure: z.string().default('EA'),
   standardCost: z.number().min(0).default(0),
   sellingPrice: z.number().min(0).default(0),
@@ -23,14 +23,18 @@ const createProductSchema = z.object({
   taxable: z.boolean().default(true),
 });
 
+const updateProductSchema = createProductSchema.omit({ sku: true }).partial().extend({
+  isActive: z.boolean().optional(),
+});
+
 router.get('/', authorize('products:read'), async (req, res, next) => {
   try {
     const { skip, take, page, pageSize } = getPagination(req);
-    const search = req.query.search as string;
-    const categoryId = req.query.categoryId as string;
+    const search = req.query.search as string | undefined;
+    const categoryId = req.query.categoryId as string | undefined;
     const orgId = req.user!.orgId;
 
-    const where: any = { organizationId: orgId, deletedAt: null };
+    const where: Record<string, unknown> = { organizationId: orgId, deletedAt: null };
     if (search) {
       where.OR = [
         { name: { contains: search, mode: 'insensitive' } },
@@ -44,11 +48,11 @@ router.get('/', authorize('products:read'), async (req, res, next) => {
         where, skip, take,
         include: {
           category: true,
-          stockBalances: { select: { quantityOnHand: true, quantityReserved: true, warehouseId: true } }
+          stockBalances: { select: { quantityOnHand: true, quantityReserved: true, warehouseId: true } },
         },
-        orderBy: { name: 'asc' }
+        orderBy: { name: 'asc' },
       }),
-      prisma.product.count({ where })
+      prisma.product.count({ where }),
     ]);
     sendPaginated(res, items, total, page, pageSize);
   } catch (e) { next(e); }
@@ -58,10 +62,7 @@ router.get('/:id', authorize('products:read'), async (req, res, next) => {
   try {
     const product = await prisma.product.findFirst({
       where: { id: req.params.id, organizationId: req.user!.orgId, deletedAt: null },
-      include: {
-        category: true,
-        stockBalances: { include: { warehouse: true } }
-      }
+      include: { category: true, stockBalances: { include: { warehouse: true } } },
     });
     if (!product) throw new NotFoundError('Product', req.params.id);
     sendSuccess(res, product);
@@ -73,12 +74,12 @@ router.post('/', authorize('products:create'), async (req, res, next) => {
     const dto = createProductSchema.parse(req.body);
     const orgId = req.user!.orgId;
     const existing = await prisma.product.findUnique({
-      where: { organizationId_sku: { organizationId: orgId, sku: dto.sku } }
+      where: { organizationId_sku: { organizationId: orgId, sku: dto.sku } },
     });
     if (existing) throw new ConflictError(`Product with SKU '${dto.sku}' already exists`);
 
     const product = await prisma.product.create({
-      data: { ...dto, organizationId: orgId }
+      data: { ...dto, organizationId: orgId },
     });
     sendCreated(res, product, 'Product created successfully');
   } catch (e) { next(e); }
@@ -86,9 +87,14 @@ router.post('/', authorize('products:create'), async (req, res, next) => {
 
 router.patch('/:id', authorize('products:update'), async (req, res, next) => {
   try {
+    const dto = updateProductSchema.parse(req.body);
+    const existing = await prisma.product.findFirst({
+      where: { id: req.params.id, organizationId: req.user!.orgId, deletedAt: null },
+    });
+    if (!existing) throw new NotFoundError('Product', req.params.id);
     const product = await prisma.product.update({
       where: { id: req.params.id },
-      data: req.body
+      data: dto,
     });
     sendSuccess(res, product, 'Product updated');
   } catch (e) { next(e); }

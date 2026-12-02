@@ -34,6 +34,13 @@ class TaxCalculationRequest(BaseModel):
     tax_type: str = "VAT"
     inclusive: bool = False
 
+    @field_validator("amount", "tax_rate")
+    @classmethod
+    def validate_non_negative(cls, v: Decimal) -> Decimal:
+        if v < 0:
+            raise ValueError("Value cannot be negative")
+        return v
+
 class TaxCalculationResult(BaseModel):
     gross_amount: Decimal
     tax_amount: Decimal
@@ -41,7 +48,12 @@ class TaxCalculationResult(BaseModel):
     tax_rate: Decimal
     tax_type: str
 
+class ReconciliationEntry(BaseModel):
+    entry_number: str
+    lines: List[JournalLineInput]
+
 class ReconciliationRequest(BaseModel):
     organization_id: str
     period_start: str
     period_end: str
+    entries: Optional[List[ReconciliationEntry]] = None
