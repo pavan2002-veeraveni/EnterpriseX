@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
-from datetime import datetime
+from datetime import datetime, timezone
 from app.schemas.finance import (
     JournalValidationRequest, JournalValidationResult,
     TaxCalculationRequest, TaxCalculationResult,
@@ -48,8 +48,14 @@ async def reconcile(request: ReconciliationRequest):
                     "errors": res.errors,
                 })
     else:
-        start_dt = datetime.fromisoformat(request.period_start.replace("Z", "+00:00"))
-        end_dt = datetime.fromisoformat(request.period_end.replace("Z", "+00:00"))
+        def _parse_naive_utc(value: str) -> datetime:
+            dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if dt.tzinfo is not None:
+                dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+            return dt
+
+        start_dt = _parse_naive_utc(request.period_start)
+        end_dt = _parse_naive_utc(request.period_end)
         rows = await fetch_all(
             '''
             SELECT je."entryNumber",
