@@ -6,6 +6,7 @@ RUN apk add --no-cache curl openssl
 # ─── Dependencies ─────────────────────────────────────────────────────────────
 FROM base AS deps
 COPY package*.json ./
+COPY prisma ./prisma
 RUN npm ci
 
 # ─── Build ────────────────────────────────────────────────────────────────────
