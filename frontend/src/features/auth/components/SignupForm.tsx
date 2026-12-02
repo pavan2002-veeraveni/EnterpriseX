@@ -12,11 +12,26 @@ import { setCredentials } from '../auth.slice';
 import { api } from '@/lib/api';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 
+const SIGNUP_ROLES = [
+  { value: 'SALES_USER', label: 'Sales User' },
+  { value: 'PROCUREMENT_OFFICER', label: 'Procurement Officer' },
+  { value: 'WAREHOUSE_OPERATOR', label: 'Warehouse Operator' },
+  { value: 'FINANCE_OFFICER', label: 'Finance Officer' },
+  { value: 'DEPARTMENT_MANAGER', label: 'Department Manager' },
+] as const;
+
 const signupSchema = z
   .object({
     firstName: z.string().trim().min(1, 'First name is required').max(100),
     lastName: z.string().trim().min(1, 'Last name is required').max(100),
     email: z.string().trim().email('Invalid email address'),
+    role: z.enum([
+      'SALES_USER',
+      'PROCUREMENT_OFFICER',
+      'WAREHOUSE_OPERATOR',
+      'FINANCE_OFFICER',
+      'DEPARTMENT_MANAGER',
+    ]),
     password: z
       .string()
       .min(8, 'Password must be at least 8 characters')
@@ -43,6 +58,7 @@ export function SignupForm() {
     formState: { errors },
   } = useForm<SignupFormData>({
     resolver: zodResolver(signupSchema),
+    defaultValues: { role: 'SALES_USER' },
   });
 
   const signupMutation = useMutation({
@@ -111,6 +127,25 @@ export function SignupForm() {
           placeholder="you@enterprisex.com"
         />
         {errors.email && <p className="mt-1 text-xs text-red-600">{errors.email.message}</p>}
+      </div>
+
+      <div>
+        <label htmlFor="role" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+          Role
+        </label>
+        <select
+          {...register('role')}
+          id="role"
+          className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-slate-700 dark:border-slate-600 dark:text-white"
+        >
+          {SIGNUP_ROLES.map((r) => (
+            <option key={r.value} value={r.value}>
+              {r.label}
+            </option>
+          ))}
+        </select>
+        <p className="mt-1 text-[11px] text-slate-500">Administrator accounts are provisioned by an existing ERP Admin.</p>
+        {errors.role && <p className="mt-1 text-xs text-red-600">{errors.role.message}</p>}
       </div>
 
       <div>

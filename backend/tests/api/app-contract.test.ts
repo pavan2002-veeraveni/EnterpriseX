@@ -49,7 +49,7 @@ describe('Express API Contract & Security Smoke Tests (Supertest)', () => {
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
 
-  it('validates signup request body via Zod and returns 400 on weak or mismatched passwords', async () => {
+  it('validates signup request body via Zod and rejects weak/mismatched passwords or admin role escalation', async () => {
     const res = await request(app)
       .post('/api/v1/auth/register')
       .send({
@@ -61,5 +61,18 @@ describe('Express API Contract & Security Smoke Tests (Supertest)', () => {
       });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
+
+    const adminRes = await request(app)
+      .post('/api/v1/auth/register')
+      .send({
+        firstName: 'Test',
+        lastName: 'Admin',
+        email: 'escalate@enterprisex.com',
+        role: 'ERP_ADMIN',
+        password: 'StrongPassword1',
+        confirmPassword: 'StrongPassword1',
+      });
+    expect(adminRes.status).toBe(400);
+    expect(adminRes.body.error.code).toBe('VALIDATION_ERROR');
   });
 });

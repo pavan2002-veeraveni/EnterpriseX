@@ -15,11 +15,16 @@ function renderWithProviders(ui: React.ReactElement) {
 }
 
 describe('SignupForm', () => {
-  it('renders registration fields and link to login', () => {
+  it('renders registration fields including role dropdown and link to login', () => {
     renderWithProviders(<SignupForm />);
     expect(screen.getByLabelText(/first name/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/last name/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/email address/i)).toBeInTheDocument();
+    const roleSelect = screen.getByLabelText(/role/i) as HTMLSelectElement;
+    expect(roleSelect).toBeInTheDocument();
+    expect(roleSelect.value).toBe('SALES_USER');
+    expect(screen.getByRole('option', { name: 'Procurement Officer' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Finance Officer' })).toBeInTheDocument();
     expect(screen.getByLabelText(/^password$/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/confirm password/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /create account/i })).toBeInTheDocument();

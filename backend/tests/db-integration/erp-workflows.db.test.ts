@@ -428,5 +428,19 @@ describe('PostgreSQL-Backed End-to-End ERP Workflows', () => {
     expect(dash.status).toBe(200);
     const forbidden = await request(app).get('/api/v1/journals').set('Authorization', `Bearer ${token}`);
     expect(forbidden.status).toBe(403);
+
+    // Selecting an allowed operational role assigns that role
+    const procRes = await request(app)
+      .post('/api/v1/auth/register')
+      .send({
+        firstName: 'Proc',
+        lastName: 'Officer',
+        email: `proc-${Date.now()}@enterprisex.com`,
+        role: 'PROCUREMENT_OFFICER',
+        password: 'Signup@1234',
+        confirmPassword: 'Signup@1234',
+      });
+    expect(procRes.status).toBe(201);
+    expect(procRes.body.data.user.roles).toEqual(['PROCUREMENT_OFFICER']);
   });
 });

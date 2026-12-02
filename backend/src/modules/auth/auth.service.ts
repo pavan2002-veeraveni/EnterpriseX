@@ -71,15 +71,17 @@ export class AuthService {
         },
       });
 
-      const defaultRole = await tx.role.findFirst({
-        where: { organizationId: org.id, code: 'SALES_USER', isActive: true },
+      const requestedRoleCode = dto.role || 'SALES_USER';
+      const selectedRole = await tx.role.findFirst({
+        where: { organizationId: org.id, code: requestedRoleCode, isActive: true },
       });
-
-      if (defaultRole) {
-        await tx.userRole.create({
-          data: { userId: user.id, roleId: defaultRole.id },
-        });
+      if (!selectedRole) {
+        throw new BusinessRuleError(`Selected role '${requestedRoleCode}' is not available`);
       }
+
+      await tx.userRole.create({
+        data: { userId: user.id, roleId: selectedRole.id },
+      });
 
       return tx.user.findUniqueOrThrow({
         where: { id: user.id },
