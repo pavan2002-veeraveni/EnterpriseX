@@ -9,8 +9,9 @@ import {
   AuthenticationError,
   NotFoundError,
   BusinessRuleError,
+  ConflictError,
 } from '../../common/errors';
-import type { LoginDto, ChangePasswordDto } from './auth.schema';
+import type { LoginDto, RegisterDto, ChangePasswordDto } from './auth.schema';
 
 export interface TokenPair {
   accessToken: string;
@@ -31,6 +32,118 @@ export interface AuthUser {
 }
 
 export class AuthService {
+  async register(
+    dto: RegisterDto,
+    ipAddress?: string,
+    userAgent?: string
+  ): Promise<{ tokens: TokenPair; user: AuthUser }> {
+    const email = dto.email.toLowerCase();
+    const existing = await prisma.user.findUnique({ where: { email } });
+    if (existing) {
+      throw new ConflictError('An account with this email already exists');
+    }
+
+    const org = await prisma.organization.findFirst({
+      where: { isActive: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (!org) {
+      throw new BusinessRuleError('No active organization available for registration');
+    }
+
+    const defaultBranch = await prisma.branch.findFirst({
+      where: { organizationId: org.id, isActive: true },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    const passwordHash = await bcrypt.hash(dto.password, config.BCRYPT_ROUNDS);
+
+    const createdUser = await prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          organizationId: org.id,
+          branchId: defaultBranch?.id ?? null,
+          email,
+          passwordHash,
+          firstName: dto.firstName,
+          lastName: dto.lastName,
+          isActive: true,
+        },
+      });
+
+      const defaultRole = await tx.role.findFirst({
+        where: { organizationId: org.id, code: 'SALES_USER', isActive: true },
+      });
+
+      if (defaultRole) {
+        await tx.userRole.create({
+          data: { userId: user.id, roleId: defaultRole.id },
+        });
+      }
+
+      return tx.user.findUniqueOrThrow({
+        where: { id: user.id },
+        include: {
+          userRoles: {
+            where: { role: { isActive: true } },
+            include: {
+              role: {
+                include: { rolePermissions: { include: { permission: true } } },
+              },
+            },
+          },
+        },
+      });
+    });
+
+    const roles = createdUser.userRoles.map((ur) => ur.role.code);
+    const permissions = this.extractPermissions(createdUser.userRoles);
+    const tokens = await this.generateTokenPair(
+      createdUser.id,
+      createdUser.organizationId,
+      createdUser.email,
+      roles,
+      ipAddress,
+      userAgent
+    );
+
+    await prisma.loginAudit.create({
+      data: {
+        userId: createdUser.id,
+        email: createdUser.email,
+        success: true,
+        ipAddress,
+        userAgent,
+      },
+    });
+
+    await recordAuditLog({
+      organizationId: createdUser.organizationId,
+      userId: createdUser.id,
+      action: 'SIGNUP',
+      resource: 'auth',
+      resourceId: createdUser.id,
+      newValues: { email: createdUser.email, roles },
+      ipAddress,
+      userAgent,
+    });
+
+    return {
+      tokens,
+      user: {
+        id: createdUser.id,
+        email: createdUser.email,
+        firstName: createdUser.firstName,
+        lastName: createdUser.lastName,
+        organizationId: createdUser.organizationId,
+        branchId: createdUser.branchId,
+        departmentId: createdUser.departmentId,
+        roles,
+        permissions,
+      },
+    };
+  }
+
   async login(
     dto: LoginDto,
     ipAddress?: string,

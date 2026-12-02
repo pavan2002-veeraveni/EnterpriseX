@@ -393,4 +393,40 @@ describe('PostgreSQL-Backed End-to-End ERP Workflows', () => {
     expect(auditRes.status).toBe(200);
     expect(auditRes.body.data.length).toBeGreaterThan(0);
   });
+
+  it('6. Self-Service Account Signup enforces least-privilege role and duplicate prevention', async () => {
+    const email = `signup-${Date.now()}@enterprisex.com`;
+    const signupRes = await request(app)
+      .post('/api/v1/auth/register')
+      .send({
+        firstName: 'New',
+        lastName: 'Analyst',
+        email,
+        password: 'Signup@1234',
+        confirmPassword: 'Signup@1234',
+      });
+    expect(signupRes.status).toBe(201);
+    expect(signupRes.body.data.tokens.accessToken).toBeDefined();
+    expect(signupRes.body.data.user.roles).toEqual(['SALES_USER']);
+    expect(signupRes.body.data.user.passwordHash).toBeUndefined();
+
+    // Duplicate email rejected with 409
+    const dupRes = await request(app)
+      .post('/api/v1/auth/register')
+      .send({
+        firstName: 'New',
+        lastName: 'Analyst',
+        email,
+        password: 'Signup@1234',
+        confirmPassword: 'Signup@1234',
+      });
+    expect(dupRes.status).toBe(409);
+
+    // Newly signed-up user can read dashboard but cannot write GL journals
+    const token = signupRes.body.data.tokens.accessToken;
+    const dash = await request(app).get('/api/v1/reports/dashboard').set('Authorization', `Bearer ${token}`);
+    expect(dash.status).toBe(200);
+    const forbidden = await request(app).get('/api/v1/journals').set('Authorization', `Bearer ${token}`);
+    expect(forbidden.status).toBe(403);
+  });
 });

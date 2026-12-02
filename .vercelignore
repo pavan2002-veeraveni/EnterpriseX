@@ -1,0 +1,11 @@
+**/node_modules
+frontend/.next
+backend/dist
+**/__pycache__
+**/.pytest_cache
+.env
+**/.env
+.git
+frontend/test-results
+logs
+uploads

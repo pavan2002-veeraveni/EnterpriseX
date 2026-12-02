@@ -2,7 +2,10 @@ import axios, { InternalAxiosRequestConfig } from 'axios';
 import { store } from '@/store';
 import { setCredentials, clearCredentials } from '@/features/auth/auth.slice';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL !== undefined
+    ? process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, '')
+    : 'http://localhost:4000';
 
 export const api = axios.create({
   baseURL: `${API_BASE_URL}/api/v1`,

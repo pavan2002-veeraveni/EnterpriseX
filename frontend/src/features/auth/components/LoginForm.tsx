@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -108,6 +109,13 @@ export function LoginForm() {
           Development seed accounts available via <code>npm run db:seed</code>.
         </div>
       )}
+
+      <p className="text-center text-sm text-slate-600 dark:text-slate-400">
+        Don&apos;t have an account?{' '}
+        <Link href="/signup" className="text-blue-600 hover:text-blue-500 font-medium">
+          Create account
+        </Link>
+      </p>
     </form>
   );
 }

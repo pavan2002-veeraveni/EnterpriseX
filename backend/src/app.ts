@@ -43,7 +43,17 @@ export function createApp(): express.Application {
     contentSecurityPolicy: false,
   }));
   app.use(cors({
-    origin: config.FRONTEND_URL,
+    origin: (origin, callback) => {
+      if (
+        !origin ||
+        origin === config.FRONTEND_URL ||
+        (process.env.VERCEL === '1' && /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin))
+      ) {
+        callback(null, true);
+        return;
+      }
+      callback(new Error('Not allowed by CORS'));
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-ID', 'X-Idempotency-Key'],

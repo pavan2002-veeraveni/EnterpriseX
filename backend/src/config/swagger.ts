@@ -15,6 +15,7 @@ export const openApiSpec = {
   },
   security: [{ bearerAuth: [] }],
   paths: {
+    '/auth/register': { post: { tags: ['Auth'], summary: 'Register a new user account', responses: { '201': { description: 'Account created' }, '400': { description: 'Validation error' }, '409': { description: 'Email already exists' } } } },
     '/auth/login': { post: { tags: ['Auth'], summary: 'Authenticate user and obtain JWT + refresh tokens', responses: { '200': { description: 'Authenticated' }, '401': { description: 'Invalid credentials' } } } },
     '/auth/refresh': { post: { tags: ['Auth'], summary: 'Rotate refresh token', responses: { '200': { description: 'Rotated' } } } },
     '/auth/logout': { post: { tags: ['Auth'], summary: 'Revoke refresh token(s)', responses: { '200': { description: 'Logged out' } } } },

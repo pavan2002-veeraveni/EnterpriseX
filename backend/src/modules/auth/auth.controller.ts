@@ -1,9 +1,21 @@
 import { Request, Response, NextFunction } from 'express';
 import { authService } from './auth.service';
-import { loginSchema, refreshTokenSchema, changePasswordSchema } from './auth.schema';
-import { sendSuccess } from '../../common/response';
+import { loginSchema, registerSchema, refreshTokenSchema, changePasswordSchema } from './auth.schema';
+import { sendSuccess, sendCreated } from '../../common/response';
 
 export class AuthController {
+  async register(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const dto = registerSchema.parse(req.body);
+      const ipAddress = req.ip || req.socket.remoteAddress;
+      const userAgent = req.headers['user-agent'];
+      const result = await authService.register(dto, ipAddress, userAgent);
+      sendCreated(res, result, 'Account created successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async login(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const dto = loginSchema.parse(req.body);

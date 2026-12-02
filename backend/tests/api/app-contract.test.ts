@@ -48,4 +48,18 @@ describe('Express API Contract & Security Smoke Tests (Supertest)', () => {
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
+
+  it('validates signup request body via Zod and returns 400 on weak or mismatched passwords', async () => {
+    const res = await request(app)
+      .post('/api/v1/auth/register')
+      .send({
+        firstName: 'Test',
+        lastName: 'User',
+        email: 'bad-email',
+        password: 'weak',
+        confirmPassword: 'different',
+      });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
 });

@@ -17,8 +17,8 @@ import { z } from 'zod';
 
 const router = Router();
 
-// Ensure upload directory exists
-const uploadDir = path.resolve(config.STORAGE_PATH);
+// Ensure upload directory exists (use /tmp on read-only serverless filesystems)
+const uploadDir = path.resolve(process.env.VERCEL === '1' ? '/tmp/uploads' : config.STORAGE_PATH);
 fs.mkdirSync(uploadDir, { recursive: true });
 
 const storage = multer.diskStorage({
