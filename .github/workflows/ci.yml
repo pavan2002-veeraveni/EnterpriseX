@@ -185,7 +185,14 @@ jobs:
           done
           curl -sf http://127.0.0.1:4000/health >/dev/null || (cat /tmp/backend.log; exit 1)
           curl -sf http://127.0.0.1:3000/login >/dev/null || (cat /tmp/frontend.log; exit 1)
-          npm run test:e2e || (cat /tmp/backend.log; cat /tmp/frontend.log; exit 1)
+          if ! npm run test:e2e > /tmp/pw.log 2>&1; then
+            cat /tmp/pw.log
+            cat /tmp/backend.log
+            cat /tmp/frontend.log
+            MSG=$(tail -n 35 /tmp/pw.log | tr '\n' ' ')
+            echo "::error::Playwright failed: ${MSG}"
+            exit 1
+          fi
 
   docker-build:
     name: Docker Compose & Multi-Service Image Build
