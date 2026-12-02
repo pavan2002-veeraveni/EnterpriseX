@@ -14,8 +14,10 @@ async def trial_balance(organization_id: str = Query(...)):
                COALESCE(SUM(jel."debitAmount"), 0) AS debits,
                COALESCE(SUM(jel."creditAmount"), 0) AS credits
         FROM chart_of_accounts coa
-        LEFT JOIN journal_entry_lines jel ON jel."accountId" = coa.id
-        LEFT JOIN journal_entries je ON je.id = jel."journalEntryId" AND je."isPosted" = true
+        LEFT JOIN (
+            journal_entry_lines jel
+            JOIN journal_entries je ON je.id = jel."journalEntryId" AND je."isPosted" = true
+        ) ON jel."accountId" = coa.id
         WHERE coa."organizationId" = $1
         GROUP BY coa.id, coa.code, coa.name, coa."accountType"
         ORDER BY coa.code ASC
@@ -43,8 +45,10 @@ async def profit_loss(organization_id: str = Query(...)):
                COALESCE(SUM(jel."debitAmount"), 0) AS debits,
                COALESCE(SUM(jel."creditAmount"), 0) AS credits
         FROM chart_of_accounts coa
-        LEFT JOIN journal_entry_lines jel ON jel."accountId" = coa.id
-        LEFT JOIN journal_entries je ON je.id = jel."journalEntryId" AND je."isPosted" = true
+        LEFT JOIN (
+            journal_entry_lines jel
+            JOIN journal_entries je ON je.id = jel."journalEntryId" AND je."isPosted" = true
+        ) ON jel."accountId" = coa.id
         WHERE coa."organizationId" = $1 AND coa."accountType" IN ('REVENUE', 'EXPENSE')
         GROUP BY coa.id, coa.code, coa.name, coa."accountType"
         ORDER BY coa.code ASC

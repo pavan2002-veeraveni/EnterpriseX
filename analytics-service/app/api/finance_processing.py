@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
+from datetime import datetime
 from app.schemas.finance import (
     JournalValidationRequest, JournalValidationResult,
     TaxCalculationRequest, TaxCalculationResult,
@@ -47,6 +48,8 @@ async def reconcile(request: ReconciliationRequest):
                     "errors": res.errors,
                 })
     else:
+        start_dt = datetime.fromisoformat(request.period_start.replace("Z", "+00:00"))
+        end_dt = datetime.fromisoformat(request.period_end.replace("Z", "+00:00"))
         rows = await fetch_all(
             '''
             SELECT je."entryNumber",
@@ -56,13 +59,13 @@ async def reconcile(request: ReconciliationRequest):
             JOIN journal_entry_lines jel ON jel."journalEntryId" = je.id
             WHERE je."organizationId" = $1
               AND je."isPosted" = true
-              AND je."createdAt" >= $2::timestamptz
-              AND je."createdAt" <= $3::timestamptz
+              AND je."createdAt" >= $2
+              AND je."createdAt" <= $3
             GROUP BY je.id, je."entryNumber"
             ''',
             request.organization_id,
-            request.period_start,
-            request.period_end,
+            start_dt,
+            end_dt,
         )
         total_entries = len(rows)
         for row in rows:
@@ -96,8 +99,10 @@ async def export_financial_data(request: FinancialExportRequest):
                COALESCE(SUM(jel."debitAmount"), 0)::text AS debits,
                COALESCE(SUM(jel."creditAmount"), 0)::text AS credits
         FROM chart_of_accounts coa
-        LEFT JOIN journal_entry_lines jel ON jel."accountId" = coa.id
-        LEFT JOIN journal_entries je ON je.id = jel."journalEntryId" AND je."isPosted" = true
+        LEFT JOIN (
+            journal_entry_lines jel
+            JOIN journal_entries je ON je.id = jel."journalEntryId" AND je."isPosted" = true
+        ) ON jel."accountId" = coa.id
         WHERE coa."organizationId" = $1
         GROUP BY coa.id, coa.code, coa.name, coa."accountType"
         ORDER BY coa.code ASC

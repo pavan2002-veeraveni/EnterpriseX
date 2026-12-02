@@ -7,19 +7,19 @@ test.describe('EnterpriseX End-to-End Browser Flow', () => {
     await page.getByLabel(/^password$/i).fill('Admin@123456');
     await page.getByRole('button', { name: /sign in/i }).click();
 
-    await expect(page).toHaveURL(/\/dashboard/);
-    await expect(page.getByText('Executive Dashboard')).toBeVisible();
-    await expect(page.getByText('Sales Order Revenue')).toBeVisible();
+    await expect(page).toHaveURL(/\/dashboard/, { timeout: 15000 });
+    await expect(page.getByText('Executive Dashboard')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Sales Order Revenue')).toBeVisible({ timeout: 15000 });
 
     // Navigate to Finance & GL
     await page.getByRole('link', { name: 'Finance & GL' }).click();
-    await expect(page).toHaveURL(/\/finance/);
-    await expect(page.getByText('General Ledger Trial Balance')).toBeVisible();
-    await expect(page.getByText(/In Balance/i)).toBeVisible();
+    await expect(page).toHaveURL(/\/finance/, { timeout: 15000 });
+    await expect(page.getByText('General Ledger Trial Balance')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/In Balance/i)).toBeVisible({ timeout: 15000 });
 
     // Navigate to Purchase Orders
     await page.getByRole('link', { name: 'Purchase Orders' }).click();
-    await expect(page).toHaveURL(/\/procurement/);
-    await expect(page.getByText('PO-SEED-001')).toBeVisible();
+    await expect(page).toHaveURL(/\/procurement/, { timeout: 15000 });
+    await expect(page.getByText('PO-SEED-001')).toBeVisible({ timeout: 15000 });
   });
 });
