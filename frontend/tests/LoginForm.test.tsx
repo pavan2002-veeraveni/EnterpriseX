@@ -15,12 +15,18 @@ function renderWithProviders(ui: React.ReactElement) {
 }
 
 describe('LoginForm', () => {
-  it('renders email, password inputs and submit button without exposing credentials', () => {
+  it('renders email, password inputs, submit button, and interactive demo credentials', () => {
     renderWithProviders(<LoginForm />);
-    expect(screen.getByLabelText(/email address/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/^password$/i)).toBeInTheDocument();
+    const emailInput = screen.getByLabelText(/email address/i) as HTMLInputElement;
+    const passwordInput = screen.getByLabelText(/^password$/i) as HTMLInputElement;
+    expect(emailInput).toBeInTheDocument();
+    expect(passwordInput).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /sign in/i })).toBeInTheDocument();
-    expect(screen.queryByText(/Admin@123456/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/demo login credentials/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /ERP Admin/i }));
+    expect(emailInput.value).toBe('admin@enterprisex.com');
+    expect(passwordInput.value).toBe('Admin@123456');
   });
 
   it('validates invalid email format via Zod before submission', async () => {

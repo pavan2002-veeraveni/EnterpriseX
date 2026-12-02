@@ -19,14 +19,28 @@ const loginSchema = z.object({
 
 type LoginFormData = z.infer<typeof loginSchema>;
 
+const DEMO_ACCOUNTS = [
+  { role: 'ERP Admin', email: 'admin@enterprisex.com', password: 'Admin@123456' },
+  { role: 'Finance Officer', email: 'finance@enterprisex.com', password: 'Finance@1234' },
+  { role: 'Procurement', email: 'procurement@enterprisex.com', password: 'Procure@1234' },
+  { role: 'Warehouse', email: 'warehouse@enterprisex.com', password: 'Warehouse@12' },
+  { role: 'Sales User', email: 'sales@enterprisex.com', password: 'Sales@123456' },
+  { role: 'Dept Manager', email: 'manager@enterprisex.com', password: 'Manager@1234' },
+];
+
 export function LoginForm() {
   const router = useRouter();
   const dispatch = useAppDispatch();
   const [showPassword, setShowPassword] = useState(false);
 
-  const { register, handleSubmit, formState: { errors } } = useForm<LoginFormData>({
+  const { register, handleSubmit, setValue, formState: { errors } } = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
   });
+
+  const fillDemoAccount = (email: string, password: string) => {
+    setValue('email', email, { shouldValidate: true });
+    setValue('password', password, { shouldValidate: true });
+  };
 
   const loginMutation = useMutation({
     mutationFn: async (data: LoginFormData) => {
@@ -104,11 +118,25 @@ export function LoginForm() {
         )}
       </button>
 
-      {process.env.NEXT_PUBLIC_SHOW_DEMO_HINT === 'true' && (
-        <div className="p-3 bg-slate-50 dark:bg-slate-700/50 rounded-lg text-xs text-slate-500">
-          Development seed accounts available via <code>npm run db:seed</code>.
+      <div className="p-3.5 bg-slate-50 dark:bg-slate-700/50 border border-slate-200 dark:border-slate-600 rounded-xl space-y-2">
+        <div className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+          Demo Login Credentials (Click to Fill)
         </div>
-      )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          {DEMO_ACCOUNTS.map((acc) => (
+            <button
+              key={acc.email}
+              type="button"
+              onClick={() => fillDemoAccount(acc.email, acc.password)}
+              className="text-left p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 hover:border-blue-500 hover:bg-blue-50/40 dark:hover:bg-slate-700 transition-colors"
+            >
+              <div className="text-xs font-semibold text-slate-800 dark:text-white">{acc.role}</div>
+              <div className="text-[11px] font-mono text-slate-500 dark:text-slate-300 truncate">{acc.email}</div>
+              <div className="text-[11px] font-mono text-slate-400 dark:text-slate-400">{acc.password}</div>
+            </button>
+          ))}
+        </div>
+      </div>
 
       <p className="text-center text-sm text-slate-600 dark:text-slate-400">
         Don&apos;t have an account?{' '}
