@@ -166,17 +166,25 @@ jobs:
         working-directory: ./frontend
         run: |
           npx playwright install --with-deps chromium
-          (cd ../backend && node dist/server.js > /tmp/backend.log 2>&1 &)
+          pushd ../backend >/dev/null
+          node dist/server.js </dev/null >/tmp/backend.log 2>&1 &
+          BE_PID=$!
+          popd >/dev/null
           mkdir -p .next/standalone/.next
+          rm -rf .next/standalone/.next/static .next/standalone/public
           cp -r .next/static .next/standalone/.next/static
           cp -r public .next/standalone/public
-          PORT=3000 HOSTNAME=127.0.0.1 node .next/standalone/server.js > /tmp/frontend.log 2>&1 &
+          PORT=3000 HOSTNAME=0.0.0.0 node .next/standalone/server.js </dev/null >/tmp/frontend.log 2>&1 &
+          FE_PID=$!
+          trap 'kill $FE_PID $BE_PID 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do
-            if curl -sf http://localhost:4000/health >/dev/null && curl -sf http://localhost:3000/login >/dev/null; then
+            if curl -sf http://127.0.0.1:4000/health >/dev/null && curl -sf http://127.0.0.1:3000/login >/dev/null; then
               break
             fi
             sleep 1
           done
+          curl -sf http://127.0.0.1:4000/health >/dev/null || (cat /tmp/backend.log; exit 1)
+          curl -sf http://127.0.0.1:3000/login >/dev/null || (cat /tmp/frontend.log; exit 1)
           npm run test:e2e || (cat /tmp/backend.log; cat /tmp/frontend.log; exit 1)
 
   docker-build:

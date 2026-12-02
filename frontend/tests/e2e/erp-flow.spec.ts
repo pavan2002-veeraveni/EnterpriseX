@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 test.describe('EnterpriseX End-to-End Browser Flow', () => {
   test('logs in as ERP Admin, views live dashboard KPIs, and navigates across modules', async ({ page }) => {
-    await page.goto('/login');
+    await page.goto('/login', { waitUntil: 'networkidle' });
     await page.getByLabel(/email address/i).fill('admin@enterprisex.com');
     await page.getByLabel(/^password$/i).fill('Admin@123456');
     await page.getByRole('button', { name: /sign in/i }).click();
