@@ -1,0 +1,10 @@
+# Global Ownership
+* @enterprisex-core-team
+
+# Critical Financial Modules (Double Review Required)
+/backend/src/modules/finance/ @finance-lead @enterprisex-core-team
+/backend/src/modules/payments/ @finance-lead @enterprisex-core-team
+/backend/prisma/ @db-architect @enterprisex-core-team
+
+# Analytics & Calculations
+/analytics-service/ @analytics-lead

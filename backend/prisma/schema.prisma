@@ -1,0 +1,1227 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── ORGANIZATION ────────────────────────────────────────────────────────────
+
+model Organization {
+  id          String   @id @default(uuid())
+  name        String
+  code        String   @unique
+  taxId       String?
+  address     Json?
+  phone       String?
+  email       String?
+  website     String?
+  currency    String   @default("USD")
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  branches         Branch[]
+  warehouses       Warehouse[]
+  users            User[]
+  roles            Role[]
+  vendors          Vendor[]
+  customers        Customer[]
+  products         Product[]
+  productCategories ProductCategory[]
+  purchaseRequisitions PurchaseRequisition[]
+  purchaseOrders   PurchaseOrder[]
+  goodsReceipts    GoodsReceipt[]
+  stockMovements   StockMovement[]
+  stockTransfers   StockTransfer[]
+  salesOrders      SalesOrder[]
+  invoices         Invoice[]
+  payments         Payment[]
+  chartOfAccounts  ChartOfAccount[]
+  financialPeriods FinancialPeriod[]
+  journalEntries   JournalEntry[]
+  approvalWorkflows ApprovalWorkflow[]
+  taxConfigurations TaxConfiguration[]
+  auditLogs        AuditLog[]
+  integrationLogs  IntegrationLog[]
+
+  @@map("organizations")
+}
+
+model Branch {
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  code           String
+  address        Json?
+  phone          String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  departments  Department[]
+  warehouses   Warehouse[]
+  users        User[]
+
+  @@unique([organizationId, code])
+  @@map("branches")
+}
+
+model Department {
+  id         String   @id @default(uuid())
+  branchId   String
+  name       String
+  code       String?
+  managerId  String?
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  branch     Branch    @relation(fields: [branchId], references: [id])
+  manager    User?     @relation("DepartmentManager", fields: [managerId], references: [id])
+  users      User[]    @relation("UserDepartment")
+
+  @@map("departments")
+}
+
+model Warehouse {
+  id             String   @id @default(uuid())
+  organizationId String
+  branchId       String?
+  name           String
+  code           String
+  address        Json?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization   Organization     @relation(fields: [organizationId], references: [id])
+  branch         Branch?          @relation(fields: [branchId], references: [id])
+  stockBalances  StockBalance[]
+  stockMovements StockMovement[]
+  stockTransfersFrom StockTransfer[] @relation("TransferFrom")
+  stockTransfersTo   StockTransfer[] @relation("TransferTo")
+  goodsReceiptItems  GoodsReceiptItem[]
+
+  @@unique([organizationId, code])
+  @@map("warehouses")
+}
+
+// ─── USERS & RBAC ────────────────────────────────────────────────────────────
+
+model User {
+  id             String    @id @default(uuid())
+  organizationId String
+  branchId       String?
+  departmentId   String?
+  email          String    @unique
+  passwordHash   String
+  firstName      String
+  lastName       String
+  phone          String?
+  isActive       Boolean   @default(true)
+  lastLoginAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  branch       Branch?      @relation(fields: [branchId], references: [id])
+  department   Department?  @relation("UserDepartment", fields: [departmentId], references: [id])
+  managedDepts Department[] @relation("DepartmentManager")
+
+  userRoles       UserRole[]
+  refreshTokens   RefreshToken[]
+  loginAudits     LoginAudit[]
+  approvalLimits  UserApprovalLimit[]
+
+  createdPurchaseRequisitions PurchaseRequisition[] @relation("PRCreatedBy")
+  createdPurchaseOrders       PurchaseOrder[]       @relation("POCreatedBy")
+  approvedPurchaseOrders      PurchaseOrder[]       @relation("POApprovedBy")
+  createdGoodsReceipts        GoodsReceipt[]        @relation("GRCreatedBy")
+  createdSalesOrders          SalesOrder[]          @relation("SOCreatedBy")
+  createdJournalEntries       JournalEntry[]        @relation("JECreatedBy")
+  postedJournalEntries        JournalEntry[]        @relation("JEPostedBy")
+  approvalActions             ApprovalAction[]
+  auditLogs                   AuditLog[]            @relation("AuditCreatedBy")
+  stockMovements              StockMovement[]
+
+  @@map("users")
+}
+
+model Role {
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  code           String
+  description    String?
+  isSystem       Boolean  @default(false)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization    Organization     @relation(fields: [organizationId], references: [id])
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+
+  @@unique([organizationId, code])
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid())
+  resource    String
+  action      String
+  description String?
+  createdAt   DateTime @default(now())
+
+  rolePermissions RolePermission[]
+
+  @@unique([resource, action])
+  @@map("permissions")
+}
+
+model UserRole {
+  id        String   @id @default(uuid())
+  userId    String
+  roleId    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+  role Role @relation(fields: [roleId], references: [id])
+
+  @@unique([userId, roleId])
+  @@map("user_roles")
+}
+
+model RolePermission {
+  id           String   @id @default(uuid())
+  roleId       String
+  permissionId String
+  createdAt    DateTime @default(now())
+
+  role       Role       @relation(fields: [roleId], references: [id])
+  permission Permission @relation(fields: [permissionId], references: [id])
+
+  @@unique([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserApprovalLimit {
+  id           String   @id @default(uuid())
+  userId       String
+  module       String   // PURCHASE_ORDER, INVOICE, PAYMENT, etc.
+  limitAmount  Decimal  @db.Decimal(18, 4)
+  currency     String   @default("USD")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([userId, module])
+  @@map("user_approval_limits")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  isRevoked Boolean  @default(false)
+  createdAt DateTime @default(now())
+  revokedAt DateTime?
+  ipAddress String?
+  userAgent String?
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model LoginAudit {
+  id        String   @id @default(uuid())
+  userId    String?
+  email     String
+  success   Boolean
+  ipAddress String?
+  userAgent String?
+  failureReason String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([createdAt])
+  @@map("login_audits")
+}
+
+// ─── VENDORS ─────────────────────────────────────────────────────────────────
+
+model Vendor {
+  id             String       @id @default(uuid())
+  organizationId String
+  name           String
+  code           String
+  taxId          String?
+  paymentTerms   Int          @default(30)
+  status         VendorStatus @default(ACTIVE)
+  creditLimit    Decimal?     @db.Decimal(18, 4)
+  currency       String       @default("USD")
+  website        String?
+  notes          String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  deletedAt      DateTime?
+
+  organization   Organization   @relation(fields: [organizationId], references: [id])
+  contacts       VendorContact[]
+  addresses      VendorAddress[]
+  documents      VendorDocument[]
+  purchaseOrders PurchaseOrder[]
+  invoices       Invoice[]       @relation("VendorInvoices")
+
+  @@unique([organizationId, code])
+  @@map("vendors")
+}
+
+enum VendorStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  BLACKLISTED
+}
+
+model VendorContact {
+  id         String   @id @default(uuid())
+  vendorId   String
+  name       String
+  email      String?
+  phone      String?
+  position   String?
+  isPrimary  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  vendor Vendor @relation(fields: [vendorId], references: [id])
+
+  @@map("vendor_contacts")
+}
+
+model VendorAddress {
+  id          String   @id @default(uuid())
+  vendorId    String
+  type        String   // BILLING, SHIPPING, REGISTERED
+  street      String?
+  city        String?
+  state       String?
+  country     String?
+  postalCode  String?
+  isPrimary   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  vendor Vendor @relation(fields: [vendorId], references: [id])
+
+  @@map("vendor_addresses")
+}
+
+model VendorDocument {
+  id           String   @id @default(uuid())
+  vendorId     String
+  documentType String
+  fileName     String
+  filePath     String
+  uploadedAt   DateTime @default(now())
+  expiresAt    DateTime?
+
+  vendor Vendor @relation(fields: [vendorId], references: [id])
+
+  @@map("vendor_documents")
+}
+
+// ─── CUSTOMERS ───────────────────────────────────────────────────────────────
+
+model Customer {
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  code           String
+  email          String?
+  phone          String?
+  taxId          String?
+  paymentTerms   Int      @default(30)
+  creditLimit    Decimal? @db.Decimal(18, 4)
+  currency       String   @default("USD")
+  address        Json?
+  isActive       Boolean  @default(true)
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  deletedAt      DateTime?
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  salesOrders  SalesOrder[]
+  invoices     Invoice[]    @relation("CustomerInvoices")
+
+  @@unique([organizationId, code])
+  @@map("customers")
+}
+
+// ─── PRODUCTS & CATEGORIES ───────────────────────────────────────────────────
+
+model ProductCategory {
+  id             String   @id @default(uuid())
+  organizationId String
+  parentId       String?
+  name           String
+  code           String?
+  description    String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization      @relation(fields: [organizationId], references: [id])
+  parent       ProductCategory?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children     ProductCategory[] @relation("CategoryTree")
+  products     Product[]
+
+  @@map("product_categories")
+}
+
+model Product {
+  id             String   @id @default(uuid())
+  organizationId String
+  categoryId     String?
+  sku            String
+  name           String
+  description    String?
+  unitOfMeasure  String   @default("EA")
+  standardCost   Decimal  @db.Decimal(18, 4) @default(0)
+  sellingPrice   Decimal  @db.Decimal(18, 4) @default(0)
+  reorderLevel   Decimal  @db.Decimal(18, 4) @default(0)
+  reorderQty     Decimal  @db.Decimal(18, 4) @default(0)
+  taxable        Boolean  @default(true)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  deletedAt      DateTime?
+
+  organization        Organization     @relation(fields: [organizationId], references: [id])
+  category            ProductCategory? @relation(fields: [categoryId], references: [id])
+  stockBalances       StockBalance[]
+  stockMovements      StockMovement[]
+  stockReservations   StockReservation[]
+  purchaseOrderItems  PurchaseOrderItem[]
+  purchaseRequisitionItems PurchaseRequisitionItem[]
+  salesOrderItems     SalesOrderItem[]
+  goodsReceiptItems   GoodsReceiptItem[]
+  invoiceItems        InvoiceItem[]
+
+  @@unique([organizationId, sku])
+  @@map("products")
+}
+
+// ─── INVENTORY ───────────────────────────────────────────────────────────────
+
+model StockBalance {
+  id               String   @id @default(uuid())
+  productId        String
+  warehouseId      String
+  quantityOnHand   Decimal  @db.Decimal(18, 4) @default(0)
+  quantityReserved Decimal  @db.Decimal(18, 4) @default(0)
+  averageCost      Decimal  @db.Decimal(18, 4) @default(0)
+  version          Int      @default(0)
+  updatedAt        DateTime @updatedAt
+
+  product   Product   @relation(fields: [productId], references: [id])
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id])
+
+  @@unique([productId, warehouseId])
+  @@map("stock_balances")
+}
+
+model StockMovement {
+  id             String            @id @default(uuid())
+  organizationId String
+  productId      String
+  warehouseId    String
+  movementType   StockMovementType
+  referenceType  String?
+  referenceId    String?
+  quantity       Decimal           @db.Decimal(18, 4)
+  unitCost       Decimal           @db.Decimal(18, 4) @default(0)
+  totalCost      Decimal           @db.Decimal(18, 4) @default(0)
+  runningBalance Decimal           @db.Decimal(18, 4) @default(0)
+  notes          String?
+  createdById    String?
+  createdAt      DateTime          @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  product      Product      @relation(fields: [productId], references: [id])
+  warehouse    Warehouse    @relation(fields: [warehouseId], references: [id])
+  createdBy    User?        @relation(fields: [createdById], references: [id])
+
+  @@index([productId, warehouseId, createdAt])
+  @@index([referenceType, referenceId])
+  @@map("stock_movements")
+}
+
+enum StockMovementType {
+  GRN_IN
+  SALE_OUT
+  TRANSFER_IN
+  TRANSFER_OUT
+  ADJUSTMENT_IN
+  ADJUSTMENT_OUT
+  OPENING_BALANCE
+  RETURN_IN
+}
+
+model StockReservation {
+  id            String              @id @default(uuid())
+  productId     String
+  warehouseId   String
+  referenceType String
+  referenceId   String
+  quantity      Decimal             @db.Decimal(18, 4)
+  status        ReservationStatus   @default(ACTIVE)
+  expiresAt     DateTime?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  product Product @relation(fields: [productId], references: [id])
+
+  @@index([referenceType, referenceId])
+  @@map("stock_reservations")
+}
+
+enum ReservationStatus {
+  ACTIVE
+  RELEASED
+  CONSUMED
+  EXPIRED
+}
+
+model StockTransfer {
+  id                String         @id @default(uuid())
+  organizationId    String
+  fromWarehouseId   String
+  toWarehouseId     String
+  status            TransferStatus @default(DRAFT)
+  transferDate      DateTime?
+  notes             String?
+  approvedById      String?
+  approvedAt        DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  organization    Organization   @relation(fields: [organizationId], references: [id])
+  fromWarehouse   Warehouse      @relation("TransferFrom", fields: [fromWarehouseId], references: [id])
+  toWarehouse     Warehouse      @relation("TransferTo", fields: [toWarehouseId], references: [id])
+  items           StockTransferItem[]
+
+  @@map("stock_transfers")
+}
+
+enum TransferStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  IN_TRANSIT
+  COMPLETED
+  CANCELLED
+}
+
+model StockTransferItem {
+  id              String   @id @default(uuid())
+  transferId      String
+  productId       String
+  quantityRequest Decimal  @db.Decimal(18, 4)
+  quantitySent    Decimal  @db.Decimal(18, 4) @default(0)
+  quantityReceived Decimal @db.Decimal(18, 4) @default(0)
+
+  transfer StockTransfer @relation(fields: [transferId], references: [id])
+
+  @@map("stock_transfer_items")
+}
+
+// ─── PROCUREMENT ─────────────────────────────────────────────────────────────
+
+model PurchaseRequisition {
+  id             String   @id @default(uuid())
+  organizationId String
+  prNumber       String
+  requestedById  String
+  departmentId   String?
+  status         PrStatus @default(DRAFT)
+  notes          String?
+  requiredDate   DateTime?
+  totalAmount    Decimal  @db.Decimal(18, 4) @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization   Organization              @relation(fields: [organizationId], references: [id])
+  requestedBy    User                      @relation("PRCreatedBy", fields: [requestedById], references: [id])
+  items          PurchaseRequisitionItem[]
+  purchaseOrders PurchaseOrder[]
+  approvalRequests ApprovalRequest[]
+
+  @@unique([organizationId, prNumber])
+  @@map("purchase_requisitions")
+}
+
+enum PrStatus {
+  DRAFT
+  SUBMITTED
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  CONVERTED
+  CANCELLED
+}
+
+model PurchaseRequisitionItem {
+  id             String   @id @default(uuid())
+  requisitionId  String
+  productId      String
+  description    String?
+  quantity       Decimal  @db.Decimal(18, 4)
+  unitPrice      Decimal  @db.Decimal(18, 4) @default(0)
+  totalPrice     Decimal  @db.Decimal(18, 4) @default(0)
+
+  requisition PurchaseRequisition @relation(fields: [requisitionId], references: [id])
+  product     Product             @relation(fields: [productId], references: [id])
+
+  @@map("purchase_requisition_items")
+}
+
+model PurchaseOrder {
+  id              String          @id @default(uuid())
+  organizationId  String
+  poNumber        String
+  vendorId        String
+  requisitionId   String?
+  status          PurchaseOrderStatus @default(DRAFT)
+  currency        String          @default("USD")
+  subtotal        Decimal         @db.Decimal(18, 4) @default(0)
+  taxAmount       Decimal         @db.Decimal(18, 4) @default(0)
+  totalAmount     Decimal         @db.Decimal(18, 4) @default(0)
+  expectedDelivery DateTime?
+  deliveredAt     DateTime?
+  notes           String?
+  terms           String?
+  idempotencyKey  String?         @unique
+  createdById     String
+  approvedById    String?
+  approvedAt      DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  organization  Organization    @relation(fields: [organizationId], references: [id])
+  vendor        Vendor          @relation(fields: [vendorId], references: [id])
+  requisition   PurchaseRequisition? @relation(fields: [requisitionId], references: [id])
+  createdBy     User            @relation("POCreatedBy", fields: [createdById], references: [id])
+  approvedBy    User?           @relation("POApprovedBy", fields: [approvedById], references: [id])
+  items         PurchaseOrderItem[]
+  goodsReceipts GoodsReceipt[]
+  invoices      Invoice[]       @relation("POInvoices")
+  approvalRequests ApprovalRequest[]
+
+  @@unique([organizationId, poNumber])
+  @@map("purchase_orders")
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  SUBMITTED
+  PENDING_APPROVAL
+  APPROVED
+  SENT_TO_VENDOR
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CLOSED
+  CANCELLED
+  REJECTED
+}
+
+model PurchaseOrderItem {
+  id              String   @id @default(uuid())
+  purchaseOrderId String
+  productId       String
+  description     String?
+  quantity        Decimal  @db.Decimal(18, 4)
+  unitPrice       Decimal  @db.Decimal(18, 4)
+  taxRate         Decimal  @db.Decimal(5, 4) @default(0)
+  taxAmount       Decimal  @db.Decimal(18, 4) @default(0)
+  totalPrice      Decimal  @db.Decimal(18, 4)
+  receivedQty     Decimal  @db.Decimal(18, 4) @default(0)
+  invoicedQty     Decimal  @db.Decimal(18, 4) @default(0)
+
+  purchaseOrder PurchaseOrder     @relation(fields: [purchaseOrderId], references: [id])
+  product       Product           @relation(fields: [productId], references: [id])
+  goodsReceiptItems GoodsReceiptItem[]
+
+  @@map("purchase_order_items")
+}
+
+// ─── GOODS RECEIPT ───────────────────────────────────────────────────────────
+
+model GoodsReceipt {
+  id              String      @id @default(uuid())
+  organizationId  String
+  grnNumber       String
+  purchaseOrderId String
+  status          GrnStatus   @default(DRAFT)
+  receivedDate    DateTime    @default(now())
+  notes           String?
+  createdById     String
+  verifiedById    String?
+  verifiedAt      DateTime?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  organization  Organization       @relation(fields: [organizationId], references: [id])
+  purchaseOrder PurchaseOrder      @relation(fields: [purchaseOrderId], references: [id])
+  createdBy     User               @relation("GRCreatedBy", fields: [createdById], references: [id])
+  items         GoodsReceiptItem[]
+  approvalRequests ApprovalRequest[]
+
+  @@unique([organizationId, grnNumber])
+  @@map("goods_receipts")
+}
+
+enum GrnStatus {
+  DRAFT
+  PENDING_VERIFICATION
+  VERIFIED
+  POSTED
+  CANCELLED
+}
+
+model GoodsReceiptItem {
+  id                String   @id @default(uuid())
+  goodsReceiptId    String
+  purchaseOrderItemId String
+  productId         String
+  warehouseId       String
+  orderedQty        Decimal  @db.Decimal(18, 4)
+  receivedQty       Decimal  @db.Decimal(18, 4)
+  acceptedQty       Decimal  @db.Decimal(18, 4)
+  rejectedQty       Decimal  @db.Decimal(18, 4) @default(0)
+  damagedQty        Decimal  @db.Decimal(18, 4) @default(0)
+  unitCost          Decimal  @db.Decimal(18, 4)
+  notes             String?
+
+  goodsReceipt      GoodsReceipt      @relation(fields: [goodsReceiptId], references: [id])
+  purchaseOrderItem PurchaseOrderItem @relation(fields: [purchaseOrderItemId], references: [id])
+  product           Product           @relation(fields: [productId], references: [id])
+  warehouse         Warehouse         @relation(fields: [warehouseId], references: [id])
+
+  @@map("goods_receipt_items")
+}
+
+// ─── SALES ───────────────────────────────────────────────────────────────────
+
+model SalesOrder {
+  id              String          @id @default(uuid())
+  organizationId  String
+  soNumber        String
+  customerId      String
+  status          SalesOrderStatus @default(DRAFT)
+  currency        String          @default("USD")
+  subtotal        Decimal         @db.Decimal(18, 4) @default(0)
+  discountAmount  Decimal         @db.Decimal(18, 4) @default(0)
+  taxAmount       Decimal         @db.Decimal(18, 4) @default(0)
+  totalAmount     Decimal         @db.Decimal(18, 4) @default(0)
+  orderDate       DateTime        @default(now())
+  requiredDate    DateTime?
+  fulfilledAt     DateTime?
+  notes           String?
+  idempotencyKey  String?         @unique
+  createdById     String
+  approvedById    String?
+  approvedAt      DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  customer     Customer     @relation(fields: [customerId], references: [id])
+  createdBy    User         @relation("SOCreatedBy", fields: [createdById], references: [id])
+  items        SalesOrderItem[]
+  invoices     Invoice[]    @relation("SOInvoices")
+  approvalRequests ApprovalRequest[]
+
+  @@unique([organizationId, soNumber])
+  @@map("sales_orders")
+}
+
+enum SalesOrderStatus {
+  DRAFT
+  SUBMITTED
+  PENDING_APPROVAL
+  APPROVED
+  PROCESSING
+  PARTIALLY_FULFILLED
+  FULFILLED
+  INVOICED
+  COMPLETED
+  CANCELLED
+  REJECTED
+}
+
+model SalesOrderItem {
+  id            String   @id @default(uuid())
+  salesOrderId  String
+  productId     String
+  description   String?
+  quantity      Decimal  @db.Decimal(18, 4)
+  unitPrice     Decimal  @db.Decimal(18, 4)
+  discountPct   Decimal  @db.Decimal(5, 4) @default(0)
+  discountAmt   Decimal  @db.Decimal(18, 4) @default(0)
+  taxRate       Decimal  @db.Decimal(5, 4) @default(0)
+  taxAmount     Decimal  @db.Decimal(18, 4) @default(0)
+  totalPrice    Decimal  @db.Decimal(18, 4)
+  fulfilledQty  Decimal  @db.Decimal(18, 4) @default(0)
+  invoicedQty   Decimal  @db.Decimal(18, 4) @default(0)
+
+  salesOrder  SalesOrder   @relation(fields: [salesOrderId], references: [id])
+  product     Product      @relation(fields: [productId], references: [id])
+  invoiceItems InvoiceItem[]
+
+  @@map("sales_order_items")
+}
+
+// ─── INVOICES ────────────────────────────────────────────────────────────────
+
+model Invoice {
+  id              String        @id @default(uuid())
+  organizationId  String
+  invoiceNumber   String
+  invoiceType     InvoiceType
+  status          InvoiceStatus @default(DRAFT)
+  vendorId        String?
+  customerId      String?
+  purchaseOrderId String?
+  salesOrderId    String?
+  currency        String        @default("USD")
+  subtotal        Decimal       @db.Decimal(18, 4) @default(0)
+  taxAmount       Decimal       @db.Decimal(18, 4) @default(0)
+  totalAmount     Decimal       @db.Decimal(18, 4) @default(0)
+  paidAmount      Decimal       @db.Decimal(18, 4) @default(0)
+  dueDate         DateTime?
+  invoiceDate     DateTime      @default(now())
+  postedAt        DateTime?
+  notes           String?
+  idempotencyKey  String?       @unique
+  threeWayMatchId String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  organization  Organization @relation(fields: [organizationId], references: [id])
+  vendor        Vendor?      @relation("VendorInvoices", fields: [vendorId], references: [id])
+  customer      Customer?    @relation("CustomerInvoices", fields: [customerId], references: [id])
+  purchaseOrder PurchaseOrder? @relation("POInvoices", fields: [purchaseOrderId], references: [id])
+  salesOrder    SalesOrder?  @relation("SOInvoices", fields: [salesOrderId], references: [id])
+  items         InvoiceItem[]
+  payments      PaymentAllocation[]
+  journalEntries JournalEntry[] @relation("InvoiceJournals")
+  approvalRequests ApprovalRequest[]
+
+  @@unique([organizationId, invoiceNumber])
+  @@map("invoices")
+}
+
+enum InvoiceType {
+  PURCHASE
+  SALES
+  CREDIT_NOTE
+  DEBIT_NOTE
+}
+
+enum InvoiceStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  POSTED
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+  CANCELLED
+  REVERSED
+}
+
+model InvoiceItem {
+  id            String   @id @default(uuid())
+  invoiceId     String
+  productId     String?
+  salesOrderItemId String?
+  description   String
+  quantity      Decimal  @db.Decimal(18, 4)
+  unitPrice     Decimal  @db.Decimal(18, 4)
+  taxRate       Decimal  @db.Decimal(5, 4) @default(0)
+  taxAmount     Decimal  @db.Decimal(18, 4) @default(0)
+  totalPrice    Decimal  @db.Decimal(18, 4)
+  accountId     String?
+
+  invoice        Invoice         @relation(fields: [invoiceId], references: [id])
+  product        Product?        @relation(fields: [productId], references: [id])
+  salesOrderItem SalesOrderItem? @relation(fields: [salesOrderItemId], references: [id])
+  account        ChartOfAccount? @relation(fields: [accountId], references: [id])
+
+  @@map("invoice_items")
+}
+
+// ─── PAYMENTS ────────────────────────────────────────────────────────────────
+
+model Payment {
+  id             String        @id @default(uuid())
+  organizationId String
+  paymentNumber  String
+  paymentType    PaymentType
+  status         PaymentStatus @default(PENDING)
+  vendorId       String?
+  customerId     String?
+  amount         Decimal       @db.Decimal(18, 4)
+  currency       String        @default("USD")
+  paymentDate    DateTime      @default(now())
+  paymentMethod  String?
+  reference      String?
+  notes          String?
+  idempotencyKey String?       @unique
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  organization  Organization        @relation(fields: [organizationId], references: [id])
+  allocations   PaymentAllocation[]
+  journalEntries JournalEntry[]     @relation("PaymentJournals")
+
+  @@unique([organizationId, paymentNumber])
+  @@map("payments")
+}
+
+enum PaymentType {
+  OUTGOING
+  INCOMING
+}
+
+enum PaymentStatus {
+  PENDING
+  POSTED
+  REVERSED
+  CANCELLED
+}
+
+model PaymentAllocation {
+  id        String   @id @default(uuid())
+  paymentId String
+  invoiceId String
+  amount    Decimal  @db.Decimal(18, 4)
+  createdAt DateTime @default(now())
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+  invoice Invoice @relation(fields: [invoiceId], references: [id])
+
+  @@map("payment_allocations")
+}
+
+// ─── FINANCE / ACCOUNTING ─────────────────────────────────────────────────────
+
+model ChartOfAccount {
+  id             String      @id @default(uuid())
+  organizationId String
+  parentId       String?
+  code           String
+  name           String
+  accountType    AccountType
+  normalBalance  NormalBalance
+  description    String?
+  isActive       Boolean     @default(true)
+  isSystem       Boolean     @default(false)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  organization Organization     @relation(fields: [organizationId], references: [id])
+  parent       ChartOfAccount?  @relation("AccountTree", fields: [parentId], references: [id])
+  children     ChartOfAccount[] @relation("AccountTree")
+  journalLines JournalEntryLine[]
+  invoiceItems InvoiceItem[]
+
+  @@unique([organizationId, code])
+  @@map("chart_of_accounts")
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum NormalBalance {
+  DEBIT
+  CREDIT
+}
+
+model FinancialPeriod {
+  id             String       @id @default(uuid())
+  organizationId String
+  name           String
+  startDate      DateTime
+  endDate        DateTime
+  status         PeriodStatus @default(OPEN)
+  closedAt       DateTime?
+  closedById     String?
+  createdAt      DateTime     @default(now())
+
+  organization   Organization   @relation(fields: [organizationId], references: [id])
+  journalEntries JournalEntry[]
+
+  @@map("financial_periods")
+}
+
+enum PeriodStatus {
+  OPEN
+  CLOSED
+  LOCKED
+}
+
+model JournalEntry {
+  id              String              @id @default(uuid())
+  organizationId  String
+  periodId        String
+  entryNumber     String
+  description     String
+  referenceType   String?
+  referenceId     String?
+  isPosted        Boolean             @default(false)
+  postedAt        DateTime?
+  postedById      String?
+  isReversal      Boolean             @default(false)
+  reversedEntryId String?
+  idempotencyKey  String?             @unique
+  createdById     String?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  organization    Organization       @relation(fields: [organizationId], references: [id])
+  period          FinancialPeriod    @relation(fields: [periodId], references: [id])
+  createdBy       User?              @relation("JECreatedBy", fields: [createdById], references: [id])
+  postedBy        User?              @relation("JEPostedBy", fields: [postedById], references: [id])
+  reversedEntry   JournalEntry?      @relation("JournalReversal", fields: [reversedEntryId], references: [id])
+  reversals       JournalEntry[]     @relation("JournalReversal")
+  lines           JournalEntryLine[]
+  invoices        Invoice[]          @relation("InvoiceJournals")
+  payments        Payment[]          @relation("PaymentJournals")
+
+  @@unique([organizationId, entryNumber])
+  @@map("journal_entries")
+}
+
+model JournalEntryLine {
+  id             String   @id @default(uuid())
+  journalEntryId String
+  accountId      String
+  description    String?
+  debitAmount    Decimal  @db.Decimal(18, 4) @default(0)
+  creditAmount   Decimal  @db.Decimal(18, 4) @default(0)
+  lineOrder      Int      @default(0)
+
+  journalEntry JournalEntry   @relation(fields: [journalEntryId], references: [id])
+  account      ChartOfAccount @relation(fields: [accountId], references: [id])
+
+  @@map("journal_entry_lines")
+}
+
+// ─── TAX ─────────────────────────────────────────────────────────────────────
+
+model TaxConfiguration {
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  code           String
+  rate           Decimal  @db.Decimal(5, 4)
+  taxType        String   @default("VAT")
+  isDefault      Boolean  @default(false)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([organizationId, code])
+  @@map("tax_configurations")
+}
+
+// ─── APPROVALS ───────────────────────────────────────────────────────────────
+
+model ApprovalWorkflow {
+  id              String   @id @default(uuid())
+  organizationId  String
+  name            String
+  module          String
+  minAmount       Decimal? @db.Decimal(18, 4)
+  maxAmount       Decimal? @db.Decimal(18, 4)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  steps        ApprovalWorkflowStep[]
+  requests     ApprovalRequest[]
+
+  @@map("approval_workflows")
+}
+
+model ApprovalWorkflowStep {
+  id              String   @id @default(uuid())
+  workflowId      String
+  stepOrder       Int
+  approverRoleCode String
+  limitAmount     Decimal? @db.Decimal(18, 4)
+  createdAt       DateTime @default(now())
+
+  workflow ApprovalWorkflow @relation(fields: [workflowId], references: [id])
+
+  @@map("approval_workflow_steps")
+}
+
+model ApprovalRequest {
+  id                   String          @id @default(uuid())
+  organizationId       String?
+  workflowId           String
+  referenceType        String
+  purchaseRequisitionId String?
+  purchaseOrderId      String?
+  goodsReceiptId       String?
+  invoiceId            String?
+  salesOrderId         String?
+  currentStep          Int             @default(1)
+  status               ApprovalStatus  @default(PENDING)
+  amount               Decimal?        @db.Decimal(18, 4)
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  workflow            ApprovalWorkflow      @relation(fields: [workflowId], references: [id])
+  purchaseRequisition PurchaseRequisition?  @relation(fields: [purchaseRequisitionId], references: [id])
+  purchaseOrder       PurchaseOrder?        @relation(fields: [purchaseOrderId], references: [id])
+  goodsReceipt        GoodsReceipt?         @relation(fields: [goodsReceiptId], references: [id])
+  invoice             Invoice?              @relation(fields: [invoiceId], references: [id])
+  salesOrder          SalesOrder?           @relation(fields: [salesOrderId], references: [id])
+  actions             ApprovalAction[]
+
+  @@map("approval_requests")
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  ESCALATED
+}
+
+model ApprovalAction {
+  id               String         @id @default(uuid())
+  approvalRequestId String
+  approverId       String
+  action           ApprovalActionType
+  comments         String?
+  stepNumber       Int
+  createdAt        DateTime       @default(now())
+
+  approvalRequest ApprovalRequest @relation(fields: [approvalRequestId], references: [id])
+  approver        User            @relation(fields: [approverId], references: [id])
+
+  @@map("approval_actions")
+}
+
+enum ApprovalActionType {
+  APPROVED
+  REJECTED
+  DELEGATED
+  COMMENTED
+}
+
+// ─── AUDIT & IDEMPOTENCY ──────────────────────────────────────────────────────
+
+model AuditLog {
+  id             String   @id @default(uuid())
+  organizationId String?
+  userId         String?
+  action         String
+  resource       String
+  resourceId     String?
+  oldValues      Json?
+  newValues      Json?
+  ipAddress      String?
+  userAgent      String?
+  requestId      String?
+  createdAt      DateTime @default(now())
+
+  organization Organization? @relation(fields: [organizationId], references: [id])
+  user         User?         @relation("AuditCreatedBy", fields: [userId], references: [id])
+
+  @@index([resource, resourceId])
+  @@index([userId, createdAt])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model IdempotencyRecord {
+  id         String   @id @default(uuid())
+  key        String   @unique
+  response   Json?
+  statusCode Int
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+
+  @@index([expiresAt])
+  @@map("idempotency_records")
+}
+
+model IntegrationLog {
+  id             String   @id @default(uuid())
+  organizationId String?
+  integration    String
+  direction      String
+  payload        Json?
+  response       Json?
+  statusCode     Int?
+  success        Boolean
+  errorMessage   String?
+  createdAt      DateTime @default(now())
+
+  organization Organization? @relation(fields: [organizationId], references: [id])
+
+  @@index([integration, createdAt])
+  @@map("integration_logs")
+}
+
+model BackgroundJobRecord {
+  id          String    @id @default(uuid())
+  queue       String
+  jobId       String    @unique
+  jobType     String
+  payload     Json?
+  status      JobStatus @default(QUEUED)
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5)
+  error       String?
+  processedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([queue, status])
+  @@index([createdAt])
+  @@map("background_job_records")
+}
+
+enum JobStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+  DEAD_LETTER
+}
